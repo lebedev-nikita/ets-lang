@@ -1,0 +1,19 @@
+# Agent notes
+
+ETS-Lang translates `.ets` files to TypeScript that uses Effect. Language design decisions live in [`docs/decisions.md`](docs/decisions.md); check proposed syntax against them.
+
+- The package is a TypeScript 7.1 content mapper: `src/+contentMapper.ts` is the process that TypeScript starts, and `src/transform.ts` is the translator.
+- The translator must stay syntactic: no type checker access. Where meaning depends on types, generate calls whose overloads let TypeScript infer the result.
+- The TypeScript API (`typescript/sync`) does not work under Bun. The content mapper and anything that parses with it run on Node.
+- In the TypeScript 7.1 AST, some `SyntaxKind` members differ from TypeScript 6, for example `EndOfFile` instead of `EndOfFileToken`.
+- Commands are in the `justfile`.
+
+# Learning more about Effect
+
+This repository uses the Effect Typescript library.
+
+Before writing any Effect code, first read `node_modules/effect/AGENTS.md`
+**completely**, and follow the links in the file when required.
+
+If you need to learn more about particular Effect apis and concepts that the
+guide doesn't cover, search through the source code in `node_modules/effect/src`.

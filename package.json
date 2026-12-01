@@ -1,0 +1,37 @@
+{
+  "name": "ets-lang",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A TypeScript dialect with first-class syntax for Effect.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "prepare": "skills-npm --agents claude-code,fx,pi --yes"
+  },
+  "dependencies": {
+    "effect": "^4.1.7",
+    "ts-content-mapper": "0.1.1",
+    "typescript": "7.1.0-beta"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "skills-npm": "^4.1.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
+    "vite-plus": "1.7.0"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "src/+contentMapper.ts"
+      ]
+    }
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.4.5",
+      "onFail": "download"
+    }
+  }
+}
