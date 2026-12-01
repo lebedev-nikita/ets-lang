@@ -16,7 +16,7 @@ Status: early prototype. Effect functions, `gen` blocks, `!` and `throw` type-ch
 
 ## Quick start
 
-ETS-Lang is not published yet; the paths below refer to this checkout. [`examples/hello`](examples/hello) is a complete project.
+ETS-Lang is not published yet; the paths below refer to this checkout. [`examples/hello`](examples/hello) is a minimal project, and [`examples/todo`](examples/todo) is a command-line todo manager with services, layers, typed errors, Schema and tests.
 
 **Type checking.** ETS-Lang is a [TypeScript 7.1 content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/). Install `typescript@7.1.0-beta` and `effect`, and register the mapper in `tsconfig.json` by package name or by a path to this checkout:
 
@@ -32,7 +32,7 @@ ETS-Lang is not published yet; the paths below refer to this checkout. [`example
 tsc --noEmit --runExternalCode
 ```
 
-Errors are reported at their positions in `.ets` files. A project cannot use a mapper located in its own directory, so this repository type-checks `.ets` files through `examples/hello/tsconfig.json`.
+Errors are reported at their positions in `.ets` files. A project cannot use a mapper located in its own directory, so this repository type-checks `.ets` files through the `tsconfig.json` of each example.
 
 **Running with Bun.** Preload the Bun plugin:
 

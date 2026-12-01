@@ -56,4 +56,29 @@ describe("running .ets", () => {
       rmSync(outDir, { recursive: true });
     }
   });
+
+  test("the todo CLI with Bun", () => {
+    const dir = mkdtempSync(join(tmpdir(), "todo-"));
+    const todo = (...args: string[]) =>
+      spawnSync(
+        "bun",
+        [
+          "--preload",
+          join(root, "src", "+bunPreload.ts"),
+          join(root, "examples", "todo", "main.ets"),
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf8", timeout: 60_000 },
+      );
+    try {
+      expect(todo("add", "Write a program").stdout).toBe("Added #1: Write a program\n");
+      expect(todo("done", "1").stdout).toBe("Done #1: Write a program\n");
+      expect(todo("list").stdout).toBe("[x] #1 Write a program\n");
+      const missing = todo("done", "42");
+      expect(missing.stderr).toBe("No todo with id 42\n");
+      expect(missing.status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
 });
