@@ -12,7 +12,7 @@ effect function getUser(userId: number) {
 // (userId: number) => Effect<User, UserNotFound, Database>
 ```
 
-Status: early prototype. Effect functions, `gen` blocks, `!`, `throw`, and `error` and `service` declarations type-check with `tsc` and run with Bun and Vite; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
+Status: early prototype. Effect functions and blocks, `!`, `throw`, and `error`, `service` and `layer` declarations type-check with `tsc` and run with Bun and Vite; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
 
 ## Quick start
 
@@ -55,17 +55,18 @@ TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` on
 
 ## The language
 
-| Syntax                            | Meaning                                                          | Status      |
-| --------------------------------- | ---------------------------------------------------------------- | ----------- |
-| `effect function`, `effect () =>` | function that returns an `Effect`                                | implemented |
-| `x!`                              | unwrap a value or propagate its error (`yield*`)                 | implemented |
-| `throw x`                         | fail the effect with a typed error                               | implemented |
-| `gen M { ... }`                   | inline `M.gen` block for `Effect`, `Option`, `Result` and others | implemented |
-| `x?`, `x?!`                       | catch an exception as a `Result`; catch and propagate            | planned     |
-| `error X { ... }`                 | declare a tagged error                                           | implemented |
-| `catch (e: X)`                    | catch errors by tag                                              | planned     |
-| `service X { ... }`               | declare a service                                                | implemented |
-| `layer`                           | declare a service implementation                                 | planned     |
+| Syntax                                                 | Meaning                                                | Status      |
+| ------------------------------------------------------ | ------------------------------------------------------ | ----------- |
+| `effect function`, `effect () =>`, `effect name() { }` | function or method that returns an `Effect`            | implemented |
+| `effect { ... }`                                       | inline `Effect.gen` block                              | implemented |
+| `x!`                                                   | unwrap a value or propagate its error (`yield*`)       | implemented |
+| `throw x`                                              | fail the effect with a typed error                     | implemented |
+| `gen(M) { ... }`                                       | inline `M.gen` block for `Option`, `Result` and others | implemented |
+| `x?`, `x?!`                                            | catch an exception as a `Result`; catch and propagate  | planned     |
+| `error X { ... }`                                      | declare a tagged error                                 | implemented |
+| `catch (e: X)`                                         | catch errors by tag                                    | planned     |
+| `service X { ... }`, `service("key") X { ... }`        | declare a service                                      | implemented |
+| `layer(S) X { ... }`, `layer(S) X(params) { ... }`     | declare a service implementation                       | implemented |
 
 TypeScript's non-null assertion and enums are not part of the language.
 

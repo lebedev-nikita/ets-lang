@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Layer, PlatformError, Schema } from "effect";
+import { Effect, FileSystem, PlatformError, Schema } from "effect";
 import { CorruptStore, Todo, TodoList, TodoNotFound } from "./todo.ets";
 
 export type StoreError = CorruptStore | PlatformError.PlatformError;
@@ -11,46 +11,41 @@ export service TodoStore {
 }
 
 /** Stores todos as JSON in the file at `path`. */
-export function layerFile(path: string) {
-  return Layer.effect(
-    TodoStore,
-    gen Effect {
-      const fs = FileSystem.FileSystem!;
-      const json = Schema.fromJsonString(TodoList, { space: 2 });
+export layer(TodoStore) TodoStoreFile(path: string) {
+  const fs = FileSystem.FileSystem!;
+  const json = Schema.fromJsonString(TodoList, { space: 2 });
 
-      const load = effect () => {
-        if (!fs.exists(path)!) return [];
-        const text = fs.readFileString(path)!;
-        return Schema.decodeEffect(json)(text).pipe(
-          Effect.mapError((error) => new CorruptStore({ path, reason: error.message })),
-        )!;
-      };
+  const load = effect () => {
+    if (!fs.exists(path)!) return [];
+    const text = fs.readFileString(path)!;
+    return Schema.decodeEffect(json)(text).pipe(
+      Effect.mapError((error) => new CorruptStore({ path, reason: error.message })),
+    )!;
+  };
 
-      const save = effect (todos: ReadonlyArray<Todo>) => {
-        const text = Schema.encodeEffect(json)(todos).pipe(Effect.orDie)!;
-        fs.writeFileString(path, `${text}\n`)!;
-      };
+  const save = effect (todos: ReadonlyArray<Todo>) => {
+    const text = Schema.encodeEffect(json)(todos).pipe(Effect.orDie)!;
+    fs.writeFileString(path, `${text}\n`)!;
+  };
 
-      return TodoStore.of({
-        list: load,
+  return {
+    list: load,
 
-        add: effect (title: string) => {
-          const todos = load()!;
-          const id = Math.max(0, ...todos.map((todo) => todo.id)) + 1;
-          const todo = new Todo({ id, title, done: false });
-          save([...todos, todo])!;
-          return todo;
-        },
-
-        complete: effect (id: number) => {
-          const todos = load()!;
-          const todo = todos.find((todo) => todo.id === id);
-          if (todo === undefined) throw new TodoNotFound({ id });
-          const done = new Todo({ ...todo, done: true });
-          save(todos.map((other) => (other.id === id ? done : other)))!;
-          return done;
-        },
-      });
+    effect add(title) {
+      const todos = load()!;
+      const id = Math.max(0, ...todos.map((todo) => todo.id)) + 1;
+      const todo = new Todo({ id, title, done: false });
+      save([...todos, todo])!;
+      return todo;
     },
-  );
+
+    effect complete(id) {
+      const todos = load()!;
+      const todo = todos.find((todo) => todo.id === id);
+      if (todo === undefined) throw new TodoNotFound({ id });
+      const done = new Todo({ ...todo, done: true });
+      save(todos.map((other) => (other.id === id ? done : other)))!;
+      return done;
+    },
+  };
 }

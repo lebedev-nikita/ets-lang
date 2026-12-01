@@ -15,7 +15,7 @@ test("finds a user", async () => {
 
 test("fails with UserNotFound for a missing user", async () => {
   const error = await run(
-    gen Effect {
+    effect {
       const result = Effect.result(getUser(1))!;
       return result._tag === "Failure" ? result.failure._tag : "no error";
     },
