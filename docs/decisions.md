@@ -78,21 +78,40 @@ TypeScript's `x!` non-null assertion is removed: it is not type-safe, which conf
 
 Status: implemented.
 
-### 7. `?` catches exceptions as a value
+### 7. `try` wraps code that throws
 
-`expr?` runs code that may throw and returns the outcome as a `Result`; `expr?!` catches and propagates the error. A promise-returning expression gives an `Effect` (via `Effect.tryPromise`) instead, so `?!` works for both.
+`try x` is an effect that runs `x` and turns an exception, or a rejected promise, into an `UnknownError` failure, like `Effect.try` and `Effect.tryPromise`. As with any effect, `!` runs it, and `catch` after the `!` handles the failure:
 
 ```ets
-const result = JSON.parse(raw)?   // Result<unknown, UnknownError>
-const data = JSON.parse(raw)?!    // the parsed value; the error is propagated
-const res = fetch(url)?!
+const data = try parse(text)!
+
+const rows = try client.query(
+  sql,
+  params,
+)! catch (e) {
+  throw new QueryFailed({ cause: e.cause })
+}
+
+const pages = Effect.all([try fetch(a), try fetch(b)], { concurrency: 2 })!
 ```
 
-A postfix `?` must directly follow its operand and be followed by `!`, `;`, `,`, `)`, `]`, `}` or a line break. `?.`, `??`, `?:` and the conditional operator keep their TypeScript meaning.
+- `try` is a prefix operator with the precedence of `await`, so it is visible at the start of a multi-line call. Without `!`, `try x` is a lazy effect that can run concurrently, be retried or be passed on; a `try` statement without `!` is an error, because its effect would never run.
+- Synchronous code, promises and effects are wrapped the same way. A helper function added to each translated file that uses `try` picks the case at runtime, and its overloads give the types.
+- `try {` keeps its TypeScript meaning: `try` is a reserved word, so `try` before anything but `{` is unambiguous.
+- `!` cannot be used inside the operand of `try`, which runs in a thunk.
+- `try x` is lazy, like every effect and every call of an effect function. Eager evaluation would break `Effect.retry` and `Effect.repeat`, which run the effect again; concurrency limits in `Effect.all`; and cancellation, since `Effect.tryPromise` passes an `AbortSignal` that interruption and `Effect.timeout` use. Each `!` runs the effect again, so a value that is needed twice is kept in a variable: `const v = try f()!`.
 
-Rejected: Swift-style prefix `try`, `try?` and `try!`.
+**Calls that may throw are errors without `try`.** In effect contexts, the translator reports calls of built-in functions that throw on invalid input, such as `JSON.parse`, `new URL`, `atob` and `structuredClone`, and direct calls of functions imported from packages other than `effect`, `@effect/*` and `.ets` modules, including `node:` modules. An import whose functions never throw opts out with an import attribute, which the translator removes from the output:
 
-Status: planned. Open: naming the error type instead of the default unknown error.
+```ets
+import { chunk } from "lodash" with { throws: "never" }
+```
+
+This does not cover methods of objects that libraries return, such as `client.query(...)`, or functions passed on as values: the translator has no types. Open: a type-aware check that covers them, and that also reports effects that never run, such as a call of an effect function as a statement without `!`.
+
+Rejected: wrapping calls of imported functions implicitly, which adds behaviour that is not visible in the code and still misses methods; postfix `x?` and `x?!`, which are easy to miss at the end of a long call and conflict with the conditional operator; a `try` that runs and unwraps by itself, which leaves no way to get the effect for `Effect.all` or `Effect.retry`; and turning every exception in effect functions into a typed error, which would mix bugs with expected errors and put `UnknownError` in every error channel.
+
+Status: implemented.
 
 ### 8. `throw` fails the effect
 

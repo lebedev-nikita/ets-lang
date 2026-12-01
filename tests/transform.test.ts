@@ -255,6 +255,80 @@ describe("catch", () => {
   });
 });
 
+describe("try", () => {
+  const HELPER = "function __ets_try<A, E, R>";
+
+  test("try x is a lazy effect", async () => {
+    const result = await code("const e = try parse(text);");
+    expect(result.startsWith("const e = __ets_try(() => parse(text));")).toBe(true);
+    expect(result).toContain(HELPER);
+  });
+
+  test("try x! runs it and unwraps the value", async () => {
+    expect(await code("const p = effect { return try parse(text)!; };")).toMatch(
+      /^const p = __ets_Effect\.gen\(function\* \(\) \{ return \(yield\* __ets_try\(\(\) => parse\(text\)\)\); \}\);/,
+    );
+  });
+
+  test("catch follows try x!", async () => {
+    expect(
+      await code("const p = effect { return try parse(t)! catch (e) { return 0 }; };"),
+    ).toContain(
+      "(yield* __ets_try(() => parse(t)).pipe( __ets_Effect.catch((e) => __ets_Effect.gen(function* () { return 0 }))))",
+    );
+  });
+
+  test("reports try without ! as a statement and catch without !", async () => {
+    expect(await errorCodes("const p = effect { try write(x); };")).toEqual([
+      EtsError.UnusedTry.code,
+    ]);
+    expect(
+      await errorCodes("const p = effect { return try read() catch (e) { return 1 }; };"),
+    ).toEqual([EtsError.CatchWithoutUnwrap.code]);
+  });
+
+  test("leaves try statements alone", async () => {
+    const source = "try { a() } catch (e) { b() } finally { c() }";
+    expect(await code(source)).toBe(source);
+  });
+});
+
+describe("calls that may throw", () => {
+  test("are reported in effect contexts unless wrapped in try", async () => {
+    const source =
+      'import { parse } from "yaml";\nimport * as Y from "yaml";\n' +
+      "const p = effect { return [parse(t), Y.parse(t), JSON.parse(t), new URL(t), try parse(t)!]; };";
+    const { diagnostics = [] } = await transform(source);
+    expect(diagnostics.map((d) => d.messageText.split(" ")[0])).toEqual([
+      "`parse`",
+      "`Y.parse`",
+      "`JSON.parse`",
+      "`new",
+    ]);
+  });
+
+  test("are not reported outside effect contexts", async () => {
+    expect(
+      await errorCodes('import { parse } from "yaml";\nfunction f(t: string) { return parse(t); }'),
+    ).toEqual([]);
+  });
+
+  test("skip effect, local and type-only imports", async () => {
+    const source =
+      'import { Schema } from "effect";\nimport { load } from "./load.ts";\nimport type { Doc } from "yaml";\n' +
+      "const p = effect { return [Schema.decodeUnknownSync(s)(x), load()]; };";
+    expect(await errorCodes(source)).toEqual([]);
+  });
+
+  test('can be turned off for an import with { throws: "never" }, which is removed', async () => {
+    const source =
+      'import { chunk } from "lodash" with { throws: "never" };\nconst p = effect { return chunk(a, 2); };';
+    const result = await transform(source);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.text.startsWith('import { chunk } from "lodash";\n')).toBe(true);
+  });
+});
+
 describe("layers", () => {
   test("without parameters are constants", async () => {
     expect(await code("export layer(Store) StoreLive {\n  return { n: 1 };\n}")).toBe(

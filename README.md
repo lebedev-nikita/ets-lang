@@ -12,7 +12,7 @@ effect function getUser(userId: number) {
 // (userId: number) => Effect<User, UserNotFound, Database>
 ```
 
-Status: early prototype. Effect functions and blocks, `!`, `throw`, `catch`, and `error`, `service` and `layer` declarations type-check with `tsc` and run with Bun and Vite; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
+Status: early prototype. Effect functions and blocks, `!`, `throw`, `try`, `catch`, and `error`, `service` and `layer` declarations type-check with `tsc` and run with Bun and Vite. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
 
 ## Quick start
 
@@ -62,7 +62,7 @@ TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` on
 | `x!`                                                   | unwrap a value or propagate its error (`yield*`)       | implemented |
 | `throw x`                                              | fail the effect with a typed error                     | implemented |
 | `gen(M) { ... }`                                       | inline `M.gen` block for `Option`, `Result` and others | implemented |
-| `x?`, `x?!`                                            | catch an exception as a `Result`; catch and propagate  | planned     |
+| `try x`, `try x!`                                      | effect from code that throws; run it and unwrap        | implemented |
 | `error X { ... }`                                      | declare a tagged error                                 | implemented |
 | `x! catch (e: X) { ... }`                              | handle errors of `x!` by class                         | implemented |
 | `service X { ... }`, `service("key") X { ... }`        | declare a service                                      | implemented |

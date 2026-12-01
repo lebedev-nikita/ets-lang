@@ -3,7 +3,16 @@ import {
   isArrowFunction,
   isBlock,
   isCallExpression,
+  isExpressionStatement,
   isFunctionDeclaration,
+  isIdentifier,
+  isImportDeclaration,
+  isNamedImports,
+  isNamespaceImport,
+  isNewExpression,
+  isPropertyAccessExpression,
+  isStringLiteral,
+  isVoidExpression,
   isFunctionExpression,
   isMethodDeclaration,
   isNonNullExpression,
@@ -26,6 +35,23 @@ const EFFECT = "__ets_Effect";
 const DATA = "__ets_Data";
 const CONTEXT = "__ets_Context";
 const LAYER = "__ets_Layer";
+const CAUSE = "__ets_Cause";
+const PREDICATE = "__ets_Predicate";
+const TRY = "__ets_try";
+
+/** Built-in functions that throw on invalid input: called as `name(...)`. */
+const THROWING_CALLS = new Set([
+  "atob",
+  "btoa",
+  "decodeURI",
+  "decodeURIComponent",
+  "structuredClone",
+  "BigInt",
+  "JSON.parse",
+]);
+
+/** Built-in constructors that throw on invalid input: called as `new Name(...)`. */
+const THROWING_CONSTRUCTORS = new Set(["URL", "RegExp"]);
 
 /** Language errors that the translator detects without type information. */
 export const EtsError = {
@@ -50,6 +76,18 @@ export const EtsError = {
     code: 1005,
     messageText:
       "This `catch` is unreachable: a previous `catch` without a type catches every error.",
+  },
+  UnusedTry: {
+    code: 1006,
+    messageText: "`try` creates an effect that does not run here. Add `!` to run it: `try x!`.",
+  },
+  CatchWithoutUnwrap: {
+    code: 1007,
+    messageText: "`catch` must follow `!`, as in `x! catch` or `try x! catch`.",
+  },
+  ThrowingCall: {
+    code: 1008,
+    messageText: "This call may throw. Wrap it in `try`.",
   },
 } as const satisfies Record<string, { code: number; messageText: string }>;
 
@@ -118,7 +156,18 @@ interface CatchMarker extends Range {
   readonly close: number;
 }
 
-type Marker = FunctionMarker | BlockMarker | DeclarationMarker | LayerMarker | CatchMarker;
+/** `try` before an expression; `start` and `end` span `try`. */
+interface TryMarker extends Range {
+  readonly kind: "try";
+}
+
+type Marker =
+  | FunctionMarker
+  | BlockMarker
+  | DeclarationMarker
+  | LayerMarker
+  | CatchMarker
+  | TryMarker;
 
 const KEYWORDS = ["effect", "gen", "error", "service", "layer"] as const;
 type Keyword = (typeof KEYWORDS)[number];
@@ -209,7 +258,8 @@ interface Parsed {
  * - `layer(S) Name` becomes `function Name`, with `()` added when the layer
  *   has no parameters, so the body parses as a function body;
  * - `x! catch (e: T) { ... }` becomes `x!((e: T)=>{ ... })`, a call that binds
- *   to `x!` and whose argument is the handler.
+ *   to `x!` and whose argument is the handler;
+ * - `try x` becomes `void x`, a unary operator with the precedence of `await`.
  *
  * Positions in the parse tree are converted back to source positions.
  */
@@ -233,6 +283,9 @@ function prepare(source: string, markers: readonly Marker[]) {
         if (!marker.hasParameters) {
           edits.push({ start: marker.name.end, end: marker.name.end, text: "()" });
         }
+        break;
+      case "try":
+        edits.push({ ...marker, text: "void" });
         break;
       case "catch":
         edits.push({ ...marker, text: marker.hasParameters ? "(" : "(()" });
@@ -284,8 +337,12 @@ function translate(
   const edit = (start: number, end: number, ...pieces: Piece[]) => {
     edits.push({ start, end, pieces, seq: edits.length });
   };
-  const report = (error: EtsError, { start, end }: Range) => {
-    diagnostics.push({ ...error, start, length: end - start });
+  const report = (
+    error: EtsError,
+    { start, end }: Range,
+    messageText: string = error.messageText,
+  ) => {
+    diagnostics.push({ code: error.code, messageText, start, length: end - start });
   };
   const startOf = (node: Node) => toSource(node.getStart(sourceFile));
   const endOf = (node: Node) => toSource(node.end);
@@ -327,9 +384,16 @@ function translate(
       visitLayer(node, marker);
       return;
     }
+    if (marker?.kind === "try" && isVoidExpression(node)) {
+      visitTry(node, marker, context);
+      return;
+    }
     if (isCallExpression(node) && catchClauseOf(node) !== undefined) {
       visitCatch(node, context);
       return;
+    }
+    if (context?.kind === "effect" && (isCallExpression(node) || isNewExpression(node))) {
+      checkThrowingCall(node);
     }
     if (FUNCTION_KINDS.has(node.kind)) {
       visitFunction(node, marker?.kind === "function" ? marker : undefined);
@@ -372,6 +436,8 @@ function translate(
     node.forEachChild((child) => visit(child, context));
   };
 
+  type CatchClause = NonNullable<ReturnType<typeof catchClauseOf>>;
+
   /** The handler of a call that `prepare` made from a `catch` clause. */
   const catchClauseOf = (node: Node) => {
     if (!isCallExpression(node) || node.arguments.length !== 1) return undefined;
@@ -388,23 +454,89 @@ function translate(
    * (e) => Effect.gen(...), (e) => Effect.gen(...))))`. Clauses are
    * alternatives: an error thrown by a handler is not caught by later clauses.
    */
-  const visitCatch = (node: Node, context: Context | undefined): void => {
-    const clauses: NonNullable<ReturnType<typeof catchClauseOf>>[] = [];
+  /** Splits `x catch ... catch ...` into `x` and its clauses, in source order. */
+  const catchChainOf = (node: Node) => {
+    const clauses: CatchClause[] = [];
     let base = node;
     for (let clause = catchClauseOf(base); clause !== undefined; clause = catchClauseOf(base)) {
       clauses.unshift(clause);
       base = clause.call.expression;
     }
+    return { base, clauses };
+  };
+
+  const visitCatch = (node: Node, context: Context | undefined): void => {
+    const { base, clauses } = catchChainOf(node);
     const [first] = clauses;
-    if (first === undefined || !isNonNullExpression(base)) return;
+    if (first === undefined) return;
+    if (!isNonNullExpression(base)) {
+      report(EtsError.CatchWithoutUnwrap, first.marker);
+      visit(base, context);
+      dropClauses(base, node);
+      return;
+    }
     if (context?.kind !== "effect") report(EtsError.CatchOutsideEffect, first.marker);
 
-    const effect = effectModule();
     const bang = { start: endOf(base) - 1, end: endOf(base) };
     edit(startOf(base), startOf(base), "(yield* ");
     visit(base.expression, context);
     edit(bang.start, bang.end, ".pipe(");
+    emitCatchClauses(clauses);
+  };
 
+  /**
+   * `try x` becomes `__ets_try(() => x)`, an effect that runs `x` and turns an
+   * exception or a rejected promise into an `UnknownError` failure. A `!` at
+   * the end runs it: `try x!` becomes `(yield* __ets_try(() => x))`, and
+   * clauses after the `!` handle the failure.
+   */
+  const visitTry = (
+    node: Node & { expression: Node },
+    marker: TryMarker,
+    context: Context | undefined,
+  ): void => {
+    const { base: unwrapped, clauses } = catchChainOf(node.expression);
+    const [first] = clauses;
+    usesTry = true;
+
+    if (first !== undefined && !isNonNullExpression(unwrapped)) {
+      report(EtsError.CatchWithoutUnwrap, first.marker);
+      edit(marker.start, marker.end, `${TRY}(() =>`);
+      visit(unwrapped, undefined);
+      dropClauses(unwrapped, node.expression);
+      edit(endOf(node.expression), endOf(node.expression), ")");
+      return;
+    }
+    if (!isNonNullExpression(unwrapped)) {
+      if (isExpressionStatement(node.parent)) report(EtsError.UnusedTry, marker);
+      // Whitespace after `try` is kept, so line numbers do not change.
+      edit(marker.start, marker.end, `${TRY}(() =>`);
+      // The operand runs inside a thunk, where `!` is not available.
+      visit(node.expression, undefined);
+      edit(endOf(node.expression), endOf(node.expression), ")");
+      return;
+    }
+
+    const bang = { start: endOf(unwrapped) - 1, end: endOf(unwrapped) };
+    if (context?.kind !== "effect") report(EtsError.UnwrapOutsideGenerator, bang);
+    edit(marker.start, marker.end, `(yield* ${TRY}(() =>`);
+    visit(unwrapped.expression, undefined);
+    if (first === undefined) {
+      edit(bang.start, bang.end, "))");
+      return;
+    }
+    edit(bang.start, bang.end, ").pipe(");
+    emitCatchClauses(clauses);
+  };
+
+  /** Removes reported clauses after `base`, so that only the language error remains. */
+  const dropClauses = (base: Node, chain: Node): void => {
+    edit(endOf(base), endOf(chain), lineBreaksIn(endOf(base), endOf(chain)));
+  };
+
+  /** Emits `catch` clauses after `.pipe(` and closes the unwrapped expression. */
+  const emitCatchClauses = (clauses: readonly CatchClause[]): void => {
+    const effect = effectModule();
     // Parentheses to close after the last clause.
     let open = 2;
     clauses.forEach(({ handler, marker }, index) => {
@@ -461,6 +593,76 @@ function translate(
   };
 
   const rangeOf = (node: Node): Range => ({ start: startOf(node), end: endOf(node) });
+
+  let usesTry = false;
+
+  /** Names bound by imports from packages whose calls may throw. */
+  const collectThrowingImports = () => {
+    const names = new Map<string, string>();
+    const namespaces = new Map<string, string>();
+    for (const statement of sourceFile.statements) {
+      if (!isImportDeclaration(statement) || !isStringLiteral(statement.moduleSpecifier)) continue;
+      const module = statement.moduleSpecifier.text;
+      const clause = statement.importClause;
+      const attributes = [...(statement.attributes?.attributes ?? [])];
+      const optOut = attributes.find(
+        (attribute) =>
+          attribute.name.getText(sourceFile) === "throws" &&
+          isStringLiteral(attribute.value) &&
+          attribute.value.text === "never",
+      );
+      if (optOut !== undefined && statement.attributes !== undefined) {
+        // The attribute is only for the translator; runtimes reject unknown attributes.
+        const next = attributes[attributes.indexOf(optOut) + 1];
+        if (attributes.length === 1) {
+          edit(endOf(statement.moduleSpecifier), endOf(statement.attributes));
+        } else {
+          edit(startOf(optOut), next === undefined ? endOf(optOut) : startOf(next));
+        }
+        continue;
+      }
+      if (!throwsByDefault(module) || clause === undefined || clause.phaseModifier !== undefined) {
+        continue;
+      }
+      if (clause.name !== undefined) names.set(clause.name.text, module);
+      const bindings = clause.namedBindings;
+      if (bindings !== undefined && isNamespaceImport(bindings)) {
+        namespaces.set(bindings.name.text, module);
+      }
+      if (bindings !== undefined && isNamedImports(bindings)) {
+        for (const element of bindings.elements) {
+          if (!element.isTypeOnly) names.set(element.name.text, module);
+        }
+      }
+    }
+    return { names, namespaces };
+  };
+  const throwingImports = collectThrowingImports();
+
+  /** Reports a call in an effect context that may throw and is not wrapped in `try`. */
+  const checkThrowingCall = (node: Node & { expression: Node }): void => {
+    const callee = node.expression;
+    const text = callee.getText(sourceFile);
+    let module: string | undefined;
+    if (isIdentifier(callee)) module = throwingImports.names.get(callee.text);
+    if (isPropertyAccessExpression(callee) && isIdentifier(callee.expression)) {
+      module = throwingImports.namespaces.get(callee.expression.text);
+    }
+    const isBuiltin = isNewExpression(node)
+      ? THROWING_CONSTRUCTORS.has(text)
+      : THROWING_CALLS.has(text);
+    if (module === undefined && !isBuiltin) return;
+    const call = isNewExpression(node) ? `new ${text}` : text;
+    const optOut =
+      module === undefined
+        ? ""
+        : `, or import "${module}" with { throws: "never" } if its functions never throw`;
+    report(
+      EtsError.ThrowingCall,
+      rangeOf(callee),
+      `\`${call}\` may throw. Wrap the call in \`try\`${optOut}.`,
+    );
+  };
 
   /** Line breaks in a replaced source range, kept so that line numbers do not change. */
   const lineBreaksIn = (start: number, end: number): string =>
@@ -570,8 +772,42 @@ function translate(
   };
 
   visit(sourceFile, undefined);
-  return generate(source, edits, diagnostics, [...imports]);
+  if (usesTry) {
+    imports.add(`Effect as ${EFFECT}`).add(`Cause as ${CAUSE}`).add(`Predicate as ${PREDICATE}`);
+  }
+  return generate(source, edits, diagnostics, [...imports], usesTry ? TRY_HELPER : "");
 }
+
+/** Whether calls of functions imported from `module` may throw. */
+function throwsByDefault(module: string): boolean {
+  const isRelative = module.startsWith(".") || module.startsWith("/");
+  const isEffect =
+    module === "effect" || module.startsWith("effect/") || module.startsWith("@effect/");
+  return !isRelative && !isEffect && !module.endsWith(".ets");
+}
+
+/** Runs a function, turning an exception or a rejected promise into an `UnknownError` failure. */
+const TRY_HELPER = `
+function ${TRY}<A, E, R>(evaluate: () => ${EFFECT}.Effect<A, E, R>): ${EFFECT}.Effect<A, E | ${CAUSE}.UnknownError, R>;
+function ${TRY}<A>(evaluate: () => PromiseLike<A>): ${EFFECT}.Effect<A, ${CAUSE}.UnknownError>;
+function ${TRY}<A>(evaluate: () => A): ${EFFECT}.Effect<A, ${CAUSE}.UnknownError>;
+function ${TRY}(evaluate: () => unknown): ${EFFECT}.Effect<unknown, unknown, unknown> {
+  return ${EFFECT}.suspend(() => {
+    let value: unknown;
+    try {
+      value = evaluate();
+    } catch (error) {
+      return ${EFFECT}.fail(new ${CAUSE}.UnknownError(error));
+    }
+    if (${EFFECT}.isEffect(value)) return value;
+    if (${PREDICATE}.isPromiseLike(value)) {
+      const promise = value;
+      return ${EFFECT}.tryPromise(() => promise);
+    }
+    return ${EFFECT}.succeed(value);
+  });
+}
+`;
 
 function modifiers(node: Node): readonly Node[] {
   return (node as { modifiers?: readonly Node[] }).modifiers ?? [];
@@ -678,6 +914,17 @@ function findMarkerCandidates(source: string): Marker[] {
       candidates.push(catchMarker);
       continue;
     }
+    // `try` followed by anything but `{` is an expression, not a statement.
+    const token = tokens[index];
+    const afterToken = tokens[index + 1];
+    if (
+      token?.kind === SyntaxKind.TryKeyword &&
+      afterToken !== undefined &&
+      afterToken.kind !== SyntaxKind.OpenBraceToken
+    ) {
+      candidates.push({ kind: "try", start: token.start, end: token.end });
+      continue;
+    }
     const keyword = tokens[index];
     if (
       keyword === undefined ||
@@ -725,7 +972,7 @@ function findMarkerCandidates(source: string): Marker[] {
   return candidates;
 }
 
-/** Matches `catch (params) {` or `catch {` after `!` or after another clause. */
+/** Matches `catch (params) {` or `catch {` after an expression or another clause. */
 function catchMarkerAt(
   tokens: readonly Token[],
   index: number,
@@ -733,9 +980,12 @@ function catchMarkerAt(
 ): CatchMarker | undefined {
   const keyword = tokens[index];
   const previous = tokens[index - 1];
+  // After `}`, `catch` belongs to a `try` statement unless the `}` ends a clause.
+  // Elsewhere it is a clause; clauses that do not follow `!` are reported later.
   if (
     keyword?.kind !== SyntaxKind.CatchKeyword ||
-    (previous?.kind !== SyntaxKind.ExclamationToken && !catchCloses.has(index - 1))
+    previous === undefined ||
+    (previous.kind === SyntaxKind.CloseBraceToken && !catchCloses.has(index - 1))
   ) {
     return undefined;
   }
@@ -872,6 +1122,8 @@ function anchorOf(marker: Marker): number {
       return marker.name.start;
     case "catch":
       return marker.open;
+    case "try":
+      return marker.start;
   }
 }
 
@@ -897,6 +1149,7 @@ function nodeAnchors(
   if (isTypeAliasDeclaration(node) && isTypeLiteralNode(node.type)) {
     return [{ kind: "declaration", position: startOf(node.name) }];
   }
+  if (isVoidExpression(node)) return [{ kind: "try", position: startOf(node) }];
   if (isMethodDeclaration(node)) {
     return [{ kind: "function", position: startOf(asyncModifier ?? node.name) }];
   }
@@ -931,6 +1184,7 @@ function generate(
   edits: readonly Edit[],
   diagnostics: ContentMapperDiagnostic[],
   imports: readonly string[],
+  helpers: string,
 ): TransformResult {
   const sorted = edits.toSorted((a, b) => a.start - b.start || a.seq - b.seq);
   const builder = new MappedCodeBuilder(source);
@@ -947,6 +1201,7 @@ function generate(
   }
   if (source.length > cursor) builder.appendVerbatim(cursor, source.length);
   if (imports.length > 0) builder.append(`\nimport { ${imports.join(", ")} } from "effect";\n`);
+  if (helpers !== "") builder.append(helpers);
 
   return { ...builder.build(".ts"), diagnostics };
 }

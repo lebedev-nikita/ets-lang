@@ -33,6 +33,14 @@ describe("tsc --runExternalCode", () => {
       { file: "errors.ets", line: 13, column: 1, code: "ets1002" },
       // `effect function*`
       { file: "errors.ets", line: 15, column: 1, code: "ets1003" },
+      // calls that may throw, without `try`
+      { file: "errors.ets", line: 20, column: 11, code: "ets1008" },
+      { file: "errors.ets", line: 20, column: 24, code: "ets1008" },
+      { file: "errors.ets", line: 20, column: 46, code: "ets1008" },
+      // `try` without `!` as a statement
+      { file: "errors.ets", line: 24, column: 3, code: "ets1006" },
+      // `catch` after `try` without `!`
+      { file: "errors.ets", line: 28, column: 25, code: "ets1007" },
     ]);
   });
 });
