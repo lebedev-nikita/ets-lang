@@ -198,8 +198,18 @@ Known limitation: `this` and `arguments` inside an effect function refer to the 
 
 Errors that the translator detects, such as `!` outside an effect function, are returned as diagnostics of the content mapper. TypeScript reports them with the `ets` prefix, for example `error ets1001`. Like syntax errors, they stop type checking of the file until they are fixed.
 
-### 18. TypeScript 7.1 API, run on Node
+### 18. TypeScript 7.1 API
 
-The translator parses source with the TypeScript 7.1 API (`typescript/sync`), which runs the native compiler in a child process, and uses its scanner and AST helpers. The protocol is implemented with the [`ts-content-mapper`](https://github.com/sxzz/ts-content-mapper) SDK. The mapper runs on Node because the synchronous API does not work under Bun.
+The translator parses source with the asynchronous TypeScript 7.1 API (`typescript/async`), which runs the native compiler in a child process, and uses its scanner and AST helpers. The asynchronous API works under both Node and Bun; the synchronous one does not work under Bun. The protocol is implemented with the [`ts-content-mapper`](https://github.com/sxzz/ts-content-mapper) SDK, and the mapper process runs on Node.
 
 TypeScript 7.1 is in beta and the content mapper API may still change, so `typescript` and `ts-content-mapper` are pinned to exact versions.
+
+### 19. Running `.ets` with Bun and Vite plugins
+
+TypeScript does not emit JavaScript for content-mapped files, by design of content mappers. `.ets` files run through plugins that use the same translator: a Bun plugin, registered with `--preload` or `bunfig.toml`, and a Vite plugin for the dev server, builds and Vitest. The plugins fail on language errors; type errors are left to `tsc`, as with TypeScript in Vite and Bun.
+
+The translator never adds or removes line breaks before the end of the file, so stack traces show the right `.ets` line even without source maps. The plugins also produce source maps: Vite uses them for exact columns, while Bun ignores source maps returned by plugins, so columns on rewritten lines are approximate under Bun.
+
+The TypeScript process that parses source is started on demand and stopped after a short idle period, so it does not keep a program alive.
+
+Status: implemented. Open: the package runs from TypeScript sources, which Node does not strip under `node_modules`; publishing needs a build step for the content mapper and the Vite plugin.

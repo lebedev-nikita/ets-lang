@@ -4,9 +4,10 @@ set dotenv-load
 install:
     vp install
 
-# Format, lint and type-check the project sources.
+# Format, lint and type-check the sources and the example.
 check: install
     vp check
+    vp exec tsc --runExternalCode -p examples/hello/tsconfig.json
 
 # Format and fix lint issues.
 fix: install
@@ -19,3 +20,7 @@ test: install
 # Type-check a project with .ets files, e.g. `just tsc -p path/to/tsconfig.json`.
 tsc *args: install
     vp exec tsc --runExternalCode {{ args }}
+
+# Run an .ets file with Bun, e.g. `just run examples/hello/main.ets`.
+run file *args: install
+    bun --preload ./src/+bunPreload.ts {{ file }} {{ args }}

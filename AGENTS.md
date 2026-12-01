@@ -4,7 +4,8 @@ ETS-Lang translates `.ets` files to TypeScript that uses Effect. Language design
 
 - The package is a TypeScript 7.1 content mapper: `src/+contentMapper.ts` is the process that TypeScript starts, and `src/transform.ts` is the translator.
 - The translator must stay syntactic: no type checker access. Where meaning depends on types, generate calls whose overloads let TypeScript infer the result.
-- The TypeScript API (`typescript/sync`) does not work under Bun. The content mapper and anything that parses with it run on Node.
+- Parse with the asynchronous TypeScript API (`typescript/async`): the synchronous one does not work under Bun. `src/compile.ts` and the Bun and Vite plugins build on the translator for running `.ets` files.
+- The translator must not add or remove line breaks before the end of the file, so that stack traces keep `.ets` line numbers.
 - In the TypeScript 7.1 AST, some `SyntaxKind` members differ from TypeScript 6, for example `EndOfFile` instead of `EndOfFileToken`.
 - Commands are in the `justfile`.
 

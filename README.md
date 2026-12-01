@@ -12,26 +12,46 @@ effect function getUser(userId: number) {
 // (userId: number) => Effect<User, UserNotFound, Database>
 ```
 
-Status: early prototype. Effect functions, `gen` blocks, `!` and `throw` work with `tsc`; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
+Status: early prototype. Effect functions, `gen` blocks, `!` and `throw` type-check with `tsc` and run with Bun and Vite; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
 
 ## Quick start
 
-ETS-Lang is a [TypeScript 7.1 content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/). In a project that uses it, install `typescript@7.1.0-beta` and `effect`, make the `ets-lang` package resolvable (it is not published yet; the test fixtures link this checkout into `node_modules`), and register it in `tsconfig.json`:
+ETS-Lang is not published yet; the paths below refer to this checkout. [`examples/hello`](examples/hello) is a complete project.
+
+**Type checking.** ETS-Lang is a [TypeScript 7.1 content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/). Install `typescript@7.1.0-beta` and `effect`, and register the mapper in `tsconfig.json` by package name or by a path to this checkout:
 
 ```json
 {
+  "compilerOptions": { "allowImportingTsExtensions": true },
   "contentMappers": [{ "package": "ets-lang", "extensions": [".ets"] }],
   "include": ["src/**/*.ets"]
 }
 ```
 
-Then type-check with:
-
 ```sh
 tsc --noEmit --runExternalCode
 ```
 
-Errors are reported at their positions in `.ets` files. The content mapper runs on Node.
+Errors are reported at their positions in `.ets` files. A project cannot use a mapper located in its own directory, so this repository type-checks `.ets` files through `examples/hello/tsconfig.json`.
+
+**Running with Bun.** Preload the Bun plugin:
+
+```sh
+bun --preload ets-lang/bun-preload src/main.ets
+```
+
+or add `preload = ["ets-lang/bun-preload"]` to `bunfig.toml`.
+
+**Building and testing with Vite.** Add the plugin to `vite.config.ts`; `.ets` files then work in the dev server, builds and Vitest, including `*.test.ets` test files:
+
+```ts
+import { defineConfig } from "vite-plus";
+import { ets } from "ets-lang/vite";
+
+export default defineConfig({ plugins: [ets()] });
+```
+
+TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` only type-checks them.
 
 ## The language
 
@@ -63,14 +83,18 @@ function getUser(userId: number) {
 
 ## How it works
 
-TypeScript starts [`src/+contentMapper.ts`](src/+contentMapper.ts) as a separate process and sends it each `.ets` file. [`src/transform.ts`](src/transform.ts) translates the file to TypeScript with span mappings and reports language errors; TypeScript checks the result and maps its errors back to the `.ets` source. The translation is purely syntactic and uses no type information.
+[`src/transform.ts`](src/transform.ts) translates an `.ets` file to TypeScript with span mappings and reports language errors. The translation is purely syntactic and keeps line numbers.
+
+- For type checking, TypeScript starts [`src/+contentMapper.ts`](src/+contentMapper.ts) as a separate process, checks the translated code and maps its errors back to the `.ets` source.
+- For running, [`src/compile.ts`](src/compile.ts) adds a source map, and the [Bun](src/bun.ts) and [Vite](src/vite.ts) plugins hand the TypeScript to the runtime or bundler.
 
 ## Development
 
 Requires [Bun](https://bun.sh), [Node](https://nodejs.org) 26, [Vite+](https://viteplus.dev) (`vp`) and [Just](https://just.systems).
 
 ```sh
-just test                        # run the tests
-just check                       # format, lint and type-check the sources
+just test                          # run the tests
+just check                         # format, lint and type-check the sources and the example
+just run examples/hello/main.ets   # run an .ets file with Bun
 just tsc -p path/to/tsconfig.json  # type-check a project with .ets files
 ```

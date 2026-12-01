@@ -9,7 +9,7 @@ import {
   isThrowStatement,
 } from "typescript/ast/is";
 import { createScanner } from "typescript/ast/scanner";
-import type { API } from "typescript/sync";
+import type { API } from "typescript/async";
 import {
   type ContentMapperDiagnostic,
   MappedCodeBuilder,
@@ -38,7 +38,7 @@ export const EtsError = {
 type EtsError = (typeof EtsError)[keyof typeof EtsError];
 
 /** Translates `.ets` source to TypeScript; see {@link createTransformer}. */
-export type Transformer = (source: string) => TransformResult;
+export type Transformer = (source: string) => Promise<TransformResult>;
 
 interface Range {
   readonly start: number;
@@ -98,27 +98,29 @@ const SCOPE_KINDS: ReadonlySet<SyntaxKind> = new Set([
 /**
  * Creates a translator from `.ets` source to TypeScript.
  *
+ * Translation never adds or removes line breaks before the end of the source,
+ * so line numbers in stack traces match the source even without source maps.
  * The translation is purely syntactic; `api` is only used to parse source text.
  * Source text is copied as is and mapped back to the source; generated glue
  * code is unmapped.
  */
 export function createTransformer(api: API): Transformer {
-  const parse = (markers: readonly Marker[], source: string) => {
+  const parse = async (markers: readonly Marker[], source: string) => {
     const prepared = prepare(source, markers);
-    const retained = api.createSourceFile("/ets/source.ts", prepared.text);
+    const retained = await api.createSourceFile("/ets/source.ts", prepared.text);
     const parsed = { sourceFile: retained.sourceFile, toSource: prepared.toSource };
     return { parsed, matched: matchMarkers(parsed, markers), retained };
   };
 
-  return (source) => {
+  return async (source) => {
     const candidates = findMarkerCandidates(source);
-    let result = parse(candidates, source);
-    using _first = result.retained;
+    let result = await parse(candidates, source);
+    await using _first = result.retained;
 
     // Some candidates were ordinary code, such as an identifier named `effect`; restore them.
-    using _second =
+    await using _second =
       result.matched.size < candidates.length
-        ? (result = parse([...result.matched.values()], source)).retained
+        ? (result = await parse([...result.matched.values()], source)).retained
         : undefined;
 
     return translate(source, result.parsed, result.matched);
@@ -274,13 +276,14 @@ function translate(
   /** `gen M { ... }` becomes `M.gen(function* () { ... })`. */
   const visitGenBlock = ({ body }: ArrowFunction, marker: GenMarker): void => {
     // Mapped so that a module without `gen` is reported at `gen`.
+    // Whitespace before `{` is kept, so line numbers do not change.
     edit(
       marker.start,
-      marker.open,
+      marker.module.end,
       { copy: marker.module },
       ".",
       { atom: "gen", to: marker },
-      "(function* () ",
+      "(function* ()",
     );
     visit(body, { kind: "gen", module: marker.module });
     edit(marker.close, marker.close, ")");
