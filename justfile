@@ -8,6 +8,7 @@ install:
 check: install
     vp check
     vp exec tsc --runExternalCode -p examples/hello/tsconfig.json
+    vp exec tsc --runExternalCode -p examples/todo/tsconfig.json
 
 # Format and fix lint issues.
 fix: install
