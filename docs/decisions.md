@@ -100,26 +100,36 @@ Inside an effect function or `effect { }`, `throw x` fails the effect with `x` a
 
 Status: implemented.
 
-### 9. Declared errors and catch by tag
+### 9. Declared errors and `catch` after `!`
 
 ```ets
-error UserNotFound { userId: number }
+error UserNotFound { id: number }
 
-try {
-  const user = getUser(1)!
-} catch (e: UserNotFound) {   // Effect.catchTag
-} catch (e) {                 // Effect.catch
-} finally {                   // Effect.ensuring
+const user = getUser(id)! catch (e: UserNotFound) {
+  return guest
+} catch (e: Timeout | Unavailable) {
+  return cached(id)!
+} catch (e) {
+  throw new LoadFailed({ id, cause: e })
 }
 ```
 
-`error X { fields }` declares a tagged error class: `class X extends Data.TaggedError("X")<{ fields }> {}`. The fields are a type literal and become read-only properties; an error without fields is declared with `{}` and constructed with `new X()`. A `message` field becomes the error message.
+`error X { fields }` declares a tagged error class: `class X extends Data.TaggedError("X")<{ fields }> {}`. The fields are a type literal and become read-only properties; an error without fields is declared with `{}` and constructed with `new X()`. A `message` field becomes the error message. `error` is a contextual keyword: a declaration starts with `error Name {` with `error` and the name on the same line. Arguments replace the tag: `error("legacy/NotFound") NotFound { ... }`.
 
-Errors are tagged so that they can be caught by tag. Throwing plain objects such as `throw { type: "user not found" }` is not supported.
+`catch` follows `!` and handles the failure that `!` would otherwise propagate:
 
-`error` is a contextual keyword: a declaration starts with `error Name {` with `error` and the name on the same line. Arguments replace the tag: `error("legacy/NotFound") NotFound { ... }`.
+- A handler block works as `effect { }`: `return` gives the value of the whole expression, `!` unwraps, and `throw` fails with another error or rethrows. `return` in a handler does not leave the enclosing function, as in every block of the language.
+- Clauses are alternatives, as with `try`: an error thrown by a handler is not caught by later clauses. `catch (e)` and `catch { }` catch the remaining errors and must come last.
+- Errors match by class with `instanceof`, so `catch (e: A | B)` catches both, aliased imports work, and so do Effect's own error classes such as `Schema.SchemaError`. Caught errors leave the error channel and other errors propagate; catching an error that cannot occur is a type error.
+- `catch` works in effect functions, effect blocks and layers.
 
-Status: `error` declarations are implemented; `try`/`catch` is planned. Open: `return`, `break` and `continue` inside `try` blocks.
+`x! catch (e: A) { ... }` translates to `(yield* x.pipe(Effect.catchIf((error): error is A => error instanceof A, (e) => Effect.gen(...), orElse)))`; `Effect.catchIf` removes the caught type from the error channel.
+
+Rejected: a `try { } catch { }` statement, where `return`, `break` and `continue` inside the `try` block would have to cross a generator boundary; matching by `_tag` strings, which breaks with aliased imports and only covers tagged errors; a `catch (e) => value` shorthand, until block handlers prove verbose; and `finally`, since resources are released with `Effect.acquireRelease` and `using` (planned), and `Effect.ensuring` runs code in any case.
+
+Errors are tagged and typed: throwing plain objects such as `throw { type: "user not found" }` is not supported.
+
+Status: implemented.
 
 ### 10. Services and layers
 
@@ -154,7 +164,7 @@ Enums are not part of the language. They are unrelated to effects, TypeScript it
 
 ### 12. No syntax for the rest of the Effect API
 
-Concurrency, retries, timeouts, schedules, streams and fibers use the Effect API directly. New syntax is reserved for places where Effect code is verbose: generators, errors, services, layers and catching.
+Concurrency, retries, timeouts, schedules, streams and fibers use the Effect API directly. New syntax is reserved for places where Effect code is verbose: generators, errors, services, layers and catching errors.
 
 ### 13. Contextual keywords take arguments
 

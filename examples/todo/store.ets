@@ -18,9 +18,9 @@ export layer(TodoStore) TodoStoreFile(path: string) {
   const load = effect () => {
     if (!fs.exists(path)!) return [];
     const text = fs.readFileString(path)!;
-    return Schema.decodeEffect(json)(text).pipe(
-      Effect.mapError((error) => new CorruptStore({ path, reason: error.message })),
-    )!;
+    return Schema.decodeEffect(json)(text)! catch (e: Schema.SchemaError) {
+      throw new CorruptStore({ path, reason: e.message });
+    };
   };
 
   const save = effect (todos: ReadonlyArray<Todo>) => {
