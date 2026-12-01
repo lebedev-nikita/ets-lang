@@ -1,6 +1,7 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { readTitles } from "./import.ets";
 import { TodoStore, TodoStoreFile } from "./store.ets";
 
 /** Prints a message for an expected failure and sets a failing exit code. */
@@ -50,13 +51,26 @@ const done = Command.make(
   },
 ).pipe(Command.withDescription("Mark a todo as done"));
 
+const importTodos = Command.make(
+  "import",
+  { path: Argument.String("path") },
+  effect ({ path }) => {
+    const store = TodoStore!;
+    for (const title of readTitles(path)!) {
+      const created = store.add(title)!;
+      Console.log(`Added #${created.id}: ${created.title}`)!;
+    }
+  },
+).pipe(Command.withDescription("Add todos from a YAML list"));
+
 todo.pipe(
-  Command.withSubcommands([add, list, done]),
+  Command.withSubcommands([add, list, done, importTodos]),
   Command.provide(({ file }) => TodoStoreFile(file)),
   Command.run({ version: "0.0.0" }),
   Effect.catchTags({
     TodoNotFound: (error) => fail(`No todo with id ${error.id}`),
     CorruptStore: (error) => fail(`Cannot read ${error.path}: ${error.reason}`),
+    InvalidImport: (error) => fail(`Cannot import ${error.path}: ${error.reason}`),
   }),
   Effect.provide(BunServices.layer),
   BunRuntime.runMain,
