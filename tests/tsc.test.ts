@@ -1,0 +1,34 @@
+import { describe, expect, test } from "vite-plus/test";
+import { checkFixture } from "./tsc.ts";
+
+describe("tsc --runExternalCode", () => {
+  test("infers the types of effect functions and gen blocks", () => {
+    expect(checkFixture("valid")).toEqual([]);
+  });
+
+  test("reports type errors at their .ets source positions", () => {
+    expect(checkFixture("types")).toEqual([
+      // `const n: string = answer()!`
+      { file: "types.ets", line: 8, column: 9, code: "TS2322" },
+      // `yield*` of a value that is not an Effect
+      { file: "types.ets", line: 13, column: 3, code: "TS2488" },
+      // `throw` in `gen Option`, which has no `fail`
+      { file: "types.ets", line: 17, column: 3, code: "TS2339" },
+      // `gen Math`, which has no `gen`
+      { file: "types.ets", line: 20, column: 15, code: "TS2339" },
+    ]);
+  });
+
+  test("reports language errors from the content mapper", () => {
+    expect(checkFixture("invalid")).toEqual([
+      // `!` in an ordinary function
+      { file: "errors.ets", line: 6, column: 18, code: "ets1001" },
+      // `!` in a function nested in an effect function
+      { file: "errors.ets", line: 10, column: 32, code: "ets1001" },
+      // `effect async function`
+      { file: "errors.ets", line: 13, column: 1, code: "ets1002" },
+      // `effect function*`
+      { file: "errors.ets", line: 15, column: 1, code: "ets1003" },
+    ]);
+  });
+});
