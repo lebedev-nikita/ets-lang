@@ -1,0 +1,11 @@
+{
+  "name": "tree-sitter-ets",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Tree-sitter grammar for ETS-Lang, TypeScript with first-class syntax for Effect",
+  "license": "MIT",
+  "devDependencies": {
+    "tree-sitter-cli": "0.25.10",
+    "tree-sitter-typescript": "0.23.2"
+  }
+}
