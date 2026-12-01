@@ -16,20 +16,28 @@ Generated code uses Effect 4 APIs: `Effect.gen`, `Context.Service`, `Result`, `D
 
 Status: implemented for effect functions.
 
-### 3. `effect` marks effect functions
+### 3. `effect` marks effect functions and blocks
 
-An effect function returns an `Effect` instead of running its body. It is declared with the `effect` marker, like `async`:
+An effect function returns an `Effect` instead of running its body. It is declared with the `effect` marker, like `async`, in front of any function form; `effect { ... }` is an effect written inline:
 
 ```ets
 effect function getUser(id: number) { ... }
 const greet = effect (id: number) => `Hello, ${getUser(id)!.name}`
+const store = { effect add(title: string) { ... } }     // methods, in objects and classes
+
+const program = effect {
+  const user = getUser(1)!
+  return user.name
+}.pipe(Effect.timeout("1 second"))
 ```
 
 The marker stays required even though `!` and `throw` could be detected in the body: without it, adding one `!` would silently change the function's return type, and the declaration would no longer show that the function returns an `Effect`.
 
-`effect` is a contextual keyword: it is a marker only directly before a function declaration, a function expression or an arrow function on the same line, and an ordinary identifier elsewhere. As with `async`, a line break after `effect` ends the statement. Effect functions cannot be `async` or generators. A return type annotation describes the returned `Effect`, as `async function f(): Promise<T>` does.
+`effect` is a contextual keyword: it is a marker only directly before a function, an arrow function, a method or a block on the same line, and an ordinary identifier elsewhere. As with `async`, a line break after `effect` ends the statement. Effect functions cannot be `async` or generators. A return type annotation describes the returned `Effect`, as `async function f(): Promise<T>` does.
 
-Status: implemented for functions and arrow functions. Methods are not supported yet.
+Arguments of `effect` are the arguments of `Effect.withSpan` (decision 13): `effect("users.getUser") function getUser(id) { ... }` traces calls in a span named `users.getUser`.
+
+Status: implemented.
 
 ### 4. Effect channels are inferred from the body
 
@@ -45,15 +53,16 @@ Status: implemented.
 
 `x!` returns the success value of `x` or propagates its failure to the caller, like `?` in Rust. It replaces `await` for effects and `yield*` in `Effect.gen`.
 
-`!` is allowed only in the body of an effect function or a `gen` block, and belongs to the nearest one. In an ordinary function, including a function nested in an effect function, it is a compile error rather than a silent no-op.
+`!` is allowed only in the body of an effect function, an effect or `gen` block, or a generator function, and belongs to the nearest one. In an ordinary function, including a function nested in an effect function, it is a compile error rather than a silent no-op.
 
 `!` unwraps whatever the nearest generator accepts, with the same rules as `yield*` in Effect 4:
 
-| Context                             | `!` accepts                                                |
-| ----------------------------------- | ---------------------------------------------------------- |
-| effect function, `gen Effect` block | effects, including services, `Config` and yieldable errors |
-| `gen Option` block                  | `Option`                                                   |
-| `gen Result` block                  | `Result`                                                   |
+| Context                       | `!` accepts                                                |
+| ----------------------------- | ---------------------------------------------------------- |
+| effect function, `effect { }` | effects, including services, `Config` and yieldable errors |
+| `gen(Option) { }`             | `Option`                                                   |
+| `gen(Result) { }`             | `Result`                                                   |
+| `function* () { }`            | whatever the API that runs the generator accepts           |
 
 In an effect context, `Option` and `Result` are converted explicitly, as in Effect 4: `Effect.fromOption(x)!`, `Effect.fromResult(x)!`. The conversion point stays visible, which is where a domain error can be attached with `mapError`, `.ets` code behaves as Effect documentation describes, and errors stay readable.
 
@@ -87,7 +96,7 @@ Status: planned. Open: naming the error type instead of the default unknown erro
 
 ### 8. `throw` fails the effect
 
-Inside an effect function, `throw x` fails the effect with `x` as a typed error. Inside a `gen M` block, it fails with `M.fail(x)`. In ordinary functions `throw` keeps its TypeScript meaning.
+Inside an effect function or `effect { }`, `throw x` fails the effect with `x` as a typed error. Inside `gen(M)`, it fails with `M.fail(x)`. In ordinary functions and plain generator functions, `throw` keeps its TypeScript meaning: the module of a plain generator is unknown, and iterators rely on `throw`. In an Effect generator, `return yield* new MyError()` fails with a yieldable error.
 
 Status: implemented.
 
@@ -104,26 +113,40 @@ try {
 }
 ```
 
+`error X { fields }` declares a tagged error class: `class X extends Data.TaggedError("X")<{ fields }> {}`. The fields are a type literal and become read-only properties; an error without fields is declared with `{}` and constructed with `new X()`. A `message` field becomes the error message.
+
 Errors are tagged so that they can be caught by tag. Throwing plain objects such as `throw { type: "user not found" }` is not supported.
 
-Status: planned. Open: `return`, `break` and `continue` inside `try` blocks.
+`error` is a contextual keyword: a declaration starts with `error Name {` with `error` and the name on the same line. Arguments replace the tag: `error("legacy/NotFound") NotFound { ... }`.
 
-### 10. Services are accessed with `!`
+Status: `error` declarations are implemented; `try`/`catch` is planned. Open: `return`, `break` and `continue` inside `try` blocks.
 
-A service is accessed by unwrapping its tag: `const db = Database!`. A `service` keyword is used only to declare services, and `layer ... provides` to declare their implementations:
+### 10. Services and layers
+
+A service is accessed by unwrapping its tag: `const db = Database!`. `service` declares a service and `layer` an implementation:
 
 ```ets
-service Database {
-  query(sql: string): Effect<Row | null, SqlError>
+export service("my-package/Database") Database {
+  query(sql: string): Effect.Effect<Row | null, SqlError>
 }
 
-layer DatabaseLive provides Database {
+export layer(Database) DatabaseLive {
   const config = Config!
-  return { query: ... }
+  return {
+    effect query(sql) { ... },      // sql: string comes from the service
+  }
 }
+
+export layer(TodoStore) TodoStoreFile(path: string) { ... }
 ```
 
-Status: access is implemented; declarations are planned.
+`service X { members }` declares `class X extends Context.Service<X, { members }>()("X") {}`. The members are a type literal; `X.of(...)` builds an implementation and `X!` accesses it. The service key is the service name unless arguments set it, as `"my-package/Database"` above: Effect identifies services by key, so libraries need keys that do not collide.
+
+`layer(S) Name { body }` declares a constant `Layer.effect(S, Effect.gen(function* () { body }))`, and `layer(S) Name(params) { body }` a function with these parameters that returns such a layer. The body works as in `effect { }`: the returned object is checked against the service, which also gives types to the parameters of its methods; errors and requirements of the layer are inferred; resources acquired with `Effect.acquireRelease` are released with the layer. A layer function builds a new layer on every call, as functions returning layers do in Effect.
+
+Rejected: `layer Name provides S`, which needs a keyword for each parameter; layers inside `service { }`, which would mix the service type with an implementation; and a block after a call, `Layer.effect(S) { ... }`, which assumes that APIs take the block as their last argument.
+
+Status: implemented.
 
 ### 11. No enums
 
@@ -131,38 +154,40 @@ Enums are not part of the language. They are unrelated to effects, TypeScript it
 
 ### 12. No syntax for the rest of the Effect API
 
-Concurrency, retries, timeouts, schedules, streams and fibers use the Effect API directly. New syntax is reserved for places where Effect code is verbose: generators, errors, services and catching.
+Concurrency, retries, timeouts, schedules, streams and fibers use the Effect API directly. New syntax is reserved for places where Effect code is verbose: generators, errors, services, layers and catching.
 
-### 13. `gen M { ... }` blocks
+### 13. Contextual keywords take arguments
 
-A `gen` block is an inline generator for any module `M` that has a `gen` function, such as `Effect`, `Option` and `Result`. It translates to `M.gen(function* () { ... })`:
+Every keyword stands for an Effect API, and its arguments are the arguments of that API, written in parentheses after the keyword. Declarations have the form `keyword(args) Name(params) { body }`, where both lists are optional where the API allows:
+
+| Code                              | Arguments go to                            |
+| --------------------------------- | ------------------------------------------ |
+| `effect("span", options) ...`     | `Effect.withSpan("span", options)`         |
+| `gen(Option) { ... }`             | the module whose `gen` and `fail` are used |
+| `service("key") Name { ... }`     | `Context.Service<...>()("key")`            |
+| `error("tag") Name { ... }`       | `Data.TaggedError("tag")`                  |
+| `layer(Service) Name(params) { }` | `Layer.effect(Service, ...)`               |
+
+Positional arguments and an object of named options follow JavaScript and Effect conventions, nothing new has to be learned, and the arguments are copied into the generated call, so TypeScript checks them against the API and reports mistakes at their `.ets` positions. A new option of an API needs no syntax change.
+
+`gen(M)` works before blocks and functions like `effect`: `gen(Option) { ... }` becomes `Option.gen(function* () { ... })`, and `throw` in it becomes `M.fail(x)`, so `throw` in `gen(Option)` is a type error: `Option` has no error channel. A module without `gen` is a type error reported at `gen`.
 
 ```ets
-const program = gen Effect {
-  const user = getUser(1)!
-  return user.name
-}.pipe(Effect.timeout("1 second"))
-
-const fullName = (u: User) => gen Option {
-  return `${u.firstName!} ${u.lastName!}`
-}
-
-const port = gen Result {
+const fullName = (u: User) => gen(Option) { return `${u.firstName!} ${u.lastName!}` }
+const port = gen(Result) {
   const n = parsePort(raw)!
   if (n < 1024) throw new ReservedPort({ port: n })   // Result.fail(...)
   return n
 }
 ```
 
-Inside a block, `return`, `!` and `throw` work as in an effect function, with explicit `return`. `throw x` becomes `M.fail(x)`, so `throw` in `gen Option` is a type error: `Option` has no error channel. `M` is an identifier or a dotted name; a module without `gen` is a type error reported at `gen`. `gen` is a contextual keyword and must be on the same line as `M`.
+APIs that take a generator in another position use a plain `function*`, in which `!` works: `Effect.fn("users.getUser")(function* (id: number) { ... }, Effect.catchTag(...))`. No construct assumes the position of an argument; only `gen(M)` assumes that `M.gen` takes the generator as its only argument, as Effect, Option and Result do.
 
-Functions for other modules are arrow functions that return a block, such as `(u) => gen Option { ... }`; `effect function` stays for effects, the most common case.
+All keywords are contextual: a keyword is a marker only when the code after it parses as the construct it marks, and a method or variable named `effect`, `gen`, `error`, `service` or `layer` keeps working.
 
-Rejected: a `do` block, which conflicts with `do…while` and the TC39 do-expressions proposal, where the last expression is the value; and an `effect { ... }` shorthand, to keep one block form.
+Rejected: a keyword for each parameter, such as `provides` and `key`; decorators such as `@key("...")`, whose names would have to be learned and whose arguments TypeScript would not check against the Effect API; a block after a call, as in Swift, which assumes that the block is the last argument and cannot tell a generator from an effect without types; a `do` block, which conflicts with `do…while` and the TC39 do-expressions proposal; and the earlier `gen M { }` form without parentheses.
 
 Status: implemented.
-
-## Implementation
 
 ### 14. ETS-Lang is a TypeScript 7.1 content mapper
 
@@ -193,6 +218,8 @@ function getUser(id: number) {
 Rejected: `const getUser = Effect.fn("getUser")(function* (...) { ... })`. Its automatic tracing span is useful, but it loses hoisting of function declarations, generic type parameters and overloads. Tracing can be added to the wrapper later.
 
 Known limitation: `this` and `arguments` inside an effect function refer to the inner generator.
+
+Tracing is opt-in, as with `Effect.fn` and `Effect.fnUntraced`: `effect("name") function f() { ... }` adds `Effect.withSpan("name")` to the returned effect (decision 13), and functions without a name appear as `<anonymous>` in traces.
 
 ### 17. Language errors are content mapper diagnostics
 

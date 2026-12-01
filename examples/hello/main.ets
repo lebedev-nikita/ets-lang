@@ -10,7 +10,7 @@ effect function greet(id: number) {
   return `Hello, ${user.name}!`;
 }
 
-const program = gen Effect {
+const program = effect {
   console.log(greet(1)!);
   const missing = Effect.result(greet(2))!;
   console.log(missing._tag === "Failure" ? `Failed with ${missing.failure._tag}` : "Unexpected success");

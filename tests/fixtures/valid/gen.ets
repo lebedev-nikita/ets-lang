@@ -6,17 +6,17 @@ declare const firstName: Option.Option<string>;
 declare const lastName: Option.Option<string>;
 declare const parsed: Result.Result<number, "ParseError">;
 
-export const fullName: Option.Option<string> = gen Option {
+export const fullName: Option.Option<string> = gen(Option) {
   return `${firstName!} ${lastName!}`;
 };
 
-export const port: Result.Result<number, "ParseError" | ReservedPort> = gen Result {
+export const port: Result.Result<number, "ParseError" | ReservedPort> = gen(Result) {
   const n = parsed!;
   if (n < 1024) throw new ReservedPort({ port: n });
   return n;
 };
 
-export const program: Effect.Effect<number, "ParseError" | ReservedPort> = gen Effect {
+export const program: Effect.Effect<number, "ParseError" | ReservedPort> = effect {
   const n = Effect.fromResult(port)!;
   return n * 2;
 }.pipe(Effect.tap(() => Effect.log("done")));

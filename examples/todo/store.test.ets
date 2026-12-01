@@ -4,17 +4,17 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { TodoStore } from "./store.ets";
+import { TodoStore, TodoStoreFile } from "./store.ets";
 
 const withStore = (path: string) =>
-  Effect.provide(TodoStore.layerFile(path).pipe(Layer.provide(NodeServices.layer)));
+  Effect.provide(TodoStoreFile(path).pipe(Layer.provide(NodeServices.layer)));
 
 const tempFile = () => join(mkdtempSync(join(tmpdir(), "todo-")), "todos.json");
 
 test("adds, completes and lists todos across loads", async () => {
   const path = tempFile();
   const todos = await Effect.runPromise(
-    gen Effect {
+    effect {
       const store = TodoStore!;
       store.add("first")!;
       store.add("second")!;
@@ -30,7 +30,7 @@ test("adds, completes and lists todos across loads", async () => {
 
 test("fails with TodoNotFound for an unknown id", async () => {
   const error = await Effect.runPromise(
-    Effect.flip(gen Effect {
+    Effect.flip(effect {
       return TodoStore!.complete(42)!;
     }).pipe(withStore(tempFile())),
   );
@@ -41,7 +41,7 @@ test("fails with CorruptStore for invalid JSON", async () => {
   const path = tempFile();
   writeFileSync(path, "{ broken");
   const error = await Effect.runPromise(
-    Effect.flip(gen Effect {
+    Effect.flip(effect {
       return TodoStore!.list()!;
     }).pipe(withStore(path)),
   );
