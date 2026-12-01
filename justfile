@@ -4,8 +4,8 @@ set dotenv-load
 install:
     vp install
 
-# Format, lint and type-check the sources and the example.
-check: install
+# Format, lint and type-check the sources and the examples, and test the grammar.
+check: install grammar-test
     vp check
     vp exec tsc --runExternalCode -p examples/hello/tsconfig.json
     vp exec tsc --runExternalCode -p examples/todo/tsconfig.json
@@ -25,3 +25,25 @@ tsc *args: install
 # Run an .ets file with Bun, e.g. `just run examples/hello/main.ets`.
 run file *args: install
     bun --preload ./src/+bunPreload.ts {{ file }} {{ args }}
+
+# Install the dependencies of the editor packages.
+editors-install:
+    cd editors/tree-sitter-ets && bun install
+    cd editors/vscode && bun install
+
+# Generate the tree-sitter parser after changing editors/tree-sitter-ets/grammar.js.
+grammar: editors-install
+    cd editors/tree-sitter-ets && ./node_modules/.bin/tree-sitter generate
+
+# Run the tree-sitter grammar tests.
+grammar-test: editors-install
+    cd editors/tree-sitter-ets && ./node_modules/.bin/tree-sitter test
+
+# Build the Zed extension.
+zed:
+    rustup target add wasm32-wasip2
+    cd editors/zed && cargo build --release --target wasm32-wasip2
+
+# Build the VS Code extension into editors/vscode/dist.
+vscode: editors-install
+    cd editors/vscode && bun build src/extension.ts --target node --format cjs --external vscode --outfile dist/extension.cjs

@@ -269,3 +269,16 @@ The translator never adds or removes line breaks before the end of the file, so 
 The TypeScript process that parses source is started on demand and stopped after a short idle period, so it does not keep a program alive.
 
 Status: implemented. Open: the package runs from TypeScript sources, which Node does not strip under `node_modules`; publishing needs a build step for the content mapper and the Vite plugin.
+
+### 20. Editor support through the TypeScript language server
+
+Editors get language features for `.ets` from the TypeScript 7.1 language server, `tsc --lsp --stdio`, started from the project's `node_modules`. The server runs content mappers when the client passes `runExternalCode: true` in its initialization options; hovers, completions, go to definition, rename and diagnostics then map to `.ets` positions, including language errors from the translator. The editor extensions in `editors/` start the server and contribute highlighting:
+
+- Zed: an extension with [tree-sitter-ets](../editors/tree-sitter-ets), a grammar that extends tree-sitter-typescript with ETS-Lang syntax. Its keywords stay contextual, and its generated parser is committed so that Zed can build the grammar from the repository.
+- VS Code: an extension with a TextMate grammar that includes the TypeScript grammar and injects ETS-Lang keywords. It runs only in trusted workspaces.
+
+Rejected: an ETS-Lang language server, which would duplicate what the TypeScript server does with content mappers; and highlighting `.ets` with the TypeScript tree-sitter grammar, which turns a declaration such as `error X { ... }` into parse errors that spoil highlighting of the rest of the file.
+
+The TypeScript formatter is turned off for `.ets`: it formats the translated code, where the body of an effect function is nested one level deeper inside `Effect.gen`, so its indentation would be wrong. Open: a formatter for `.ets`.
+
+Status: implemented and tested through the language server protocol; not yet tried in the editors themselves.

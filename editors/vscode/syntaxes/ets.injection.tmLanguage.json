@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "scopeName": "ets.injection",
+  "injectionSelector": "L:source.ets -comment -string",
+  "patterns": [
+    { "include": "#declaration" },
+    { "include": "#layer" },
+    { "include": "#marker" },
+    { "include": "#unwrap" }
+  ],
+  "repository": {
+    "declaration": {
+      "comment": "error Name { or service(\"key\") Name {",
+      "match": "\\b(error|service)\\b(?=\\s*(?:\\([^()]*\\)\\s*)?[A-Za-z_$][\\w$]*\\s*\\{)",
+      "name": "storage.type.ets"
+    },
+    "layer": {
+      "comment": "layer(Service) Name",
+      "match": "\\b(layer)\\b(?=\\s*\\([^()]*\\)\\s*[A-Za-z_$])",
+      "name": "storage.type.ets"
+    },
+    "marker": {
+      "comment": "effect or gen(M) before a block, a function, a method or an arrow function",
+      "match": "\\b(effect|gen)\\b(?=\\s*(?:\\([^()]*\\)\\s*)?(?:\\{|function\\b|async\\b|[A-Za-z_$][\\w$]*\\s*(?:\\(|=>)|\\([^()]*\\)\\s*=>))",
+      "name": "storage.modifier.ets"
+    },
+    "unwrap": {
+      "comment": "postfix ! unwraps an effect",
+      "match": "(?<=[\\w$)\\]}`])!(?!=)",
+      "name": "keyword.operator.unwrap.ets"
+    }
+  }
+}
