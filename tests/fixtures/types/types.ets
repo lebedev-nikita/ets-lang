@@ -1,4 +1,4 @@
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 
 effect function answer() {
   return 42;
@@ -23,3 +23,7 @@ const noGen = gen(Math) {
 
 error Missing { id: number }
 const badField = new Missing({ id: "1" });
+
+error Never {}
+declare const fails: Effect.Effect<number, Missing>;
+const impossible = effect { return fails! catch (e: Never) { return 0 } };

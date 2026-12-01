@@ -30,9 +30,9 @@ test("adds, completes and lists todos across loads", async () => {
 
 test("fails with TodoNotFound for an unknown id", async () => {
   const error = await Effect.runPromise(
-    Effect.flip(effect {
-      return TodoStore!.complete(42)!;
-    }).pipe(withStore(tempFile())),
+    effect {
+      return TodoStore!.complete(42)! catch (e) { return e };
+    }.pipe(withStore(tempFile())),
   );
   expect(error).toMatchObject({ _tag: "TodoNotFound", id: 42 });
 });
@@ -41,9 +41,9 @@ test("fails with CorruptStore for invalid JSON", async () => {
   const path = tempFile();
   writeFileSync(path, "{ broken");
   const error = await Effect.runPromise(
-    Effect.flip(effect {
-      return TodoStore!.list()!;
-    }).pipe(withStore(path)),
+    effect {
+      return TodoStore!.list()! catch (e) { return e };
+    }.pipe(withStore(path)),
   );
   expect(error).toMatchObject({ _tag: "CorruptStore", path });
 });

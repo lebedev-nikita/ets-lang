@@ -2,6 +2,7 @@ import { type Node, NodeFlags, type SourceFile, SyntaxKind } from "typescript/as
 import {
   isArrowFunction,
   isBlock,
+  isCallExpression,
   isFunctionDeclaration,
   isFunctionExpression,
   isMethodDeclaration,
@@ -10,6 +11,7 @@ import {
   isThrowStatement,
   isTypeAliasDeclaration,
   isTypeLiteralNode,
+  isUnionTypeNode,
 } from "typescript/ast/is";
 import { createScanner } from "typescript/ast/scanner";
 import type { API } from "typescript/async";
@@ -38,6 +40,16 @@ export const EtsError = {
   GeneratorEffectFunction: {
     code: 1003,
     messageText: "An effect function cannot be a generator.",
+  },
+  CatchOutsideEffect: {
+    code: 1004,
+    messageText:
+      "`catch` after `!` can only be used in an effect function, an effect block or a layer.",
+  },
+  UnreachableCatch: {
+    code: 1005,
+    messageText:
+      "This `catch` is unreachable: a previous `catch` without a type catches every error.",
   },
 } as const satisfies Record<string, { code: number; messageText: string }>;
 
@@ -93,7 +105,20 @@ interface LayerMarker extends MarkerBase {
   readonly hasParameters: boolean;
 }
 
-type Marker = FunctionMarker | BlockMarker | DeclarationMarker | LayerMarker;
+/**
+ * `catch (e: T) { ... }` or `catch { ... }` right after `x!` or after another
+ * such clause. `start` and `end` span `catch`.
+ */
+interface CatchMarker extends Range {
+  readonly kind: "catch";
+  readonly hasParameters: boolean;
+  /** Position of the opening brace. */
+  readonly open: number;
+  /** Position after the closing brace. */
+  readonly close: number;
+}
+
+type Marker = FunctionMarker | BlockMarker | DeclarationMarker | LayerMarker | CatchMarker;
 
 const KEYWORDS = ["effect", "gen", "error", "service", "layer"] as const;
 type Keyword = (typeof KEYWORDS)[number];
@@ -182,7 +207,9 @@ interface Parsed {
  * - `error Name {` and `service Name {` become `type Name={`, so the body
  *   parses as a type literal;
  * - `layer(S) Name` becomes `function Name`, with `()` added when the layer
- *   has no parameters, so the body parses as a function body.
+ *   has no parameters, so the body parses as a function body;
+ * - `x! catch (e: T) { ... }` becomes `x!((e: T)=>{ ... })`, a call that binds
+ *   to `x!` and whose argument is the handler.
  *
  * Positions in the parse tree are converted back to source positions.
  */
@@ -206,6 +233,11 @@ function prepare(source: string, markers: readonly Marker[]) {
         if (!marker.hasParameters) {
           edits.push({ start: marker.name.end, end: marker.name.end, text: "()" });
         }
+        break;
+      case "catch":
+        edits.push({ ...marker, text: marker.hasParameters ? "(" : "(()" });
+        edits.push({ start: marker.open, end: marker.open, text: "=>" });
+        edits.push({ start: marker.close, end: marker.close, text: ")" });
         break;
     }
   }
@@ -295,6 +327,10 @@ function translate(
       visitLayer(node, marker);
       return;
     }
+    if (isCallExpression(node) && catchClauseOf(node) !== undefined) {
+      visitCatch(node, context);
+      return;
+    }
     if (FUNCTION_KINDS.has(node.kind)) {
       visitFunction(node, marker?.kind === "function" ? marker : undefined);
       return;
@@ -335,6 +371,100 @@ function translate(
     }
     node.forEachChild((child) => visit(child, context));
   };
+
+  /** The handler of a call that `prepare` made from a `catch` clause. */
+  const catchClauseOf = (node: Node) => {
+    if (!isCallExpression(node) || node.arguments.length !== 1) return undefined;
+    const [handler] = node.arguments;
+    const marker = handler === undefined ? undefined : markers.get(handler);
+    return marker?.kind === "catch" && handler !== undefined && isArrowFunction(handler)
+      ? { handler, marker, call: node }
+      : undefined;
+  };
+
+  /**
+   * `x! catch (e: A) { ... } catch (e) { ... }` becomes
+   * `(yield* x.pipe(Effect.catchIf((error): error is A => error instanceof A,
+   * (e) => Effect.gen(...), (e) => Effect.gen(...))))`. Clauses are
+   * alternatives: an error thrown by a handler is not caught by later clauses.
+   */
+  const visitCatch = (node: Node, context: Context | undefined): void => {
+    const clauses: NonNullable<ReturnType<typeof catchClauseOf>>[] = [];
+    let base = node;
+    for (let clause = catchClauseOf(base); clause !== undefined; clause = catchClauseOf(base)) {
+      clauses.unshift(clause);
+      base = clause.call.expression;
+    }
+    const [first] = clauses;
+    if (first === undefined || !isNonNullExpression(base)) return;
+    if (context?.kind !== "effect") report(EtsError.CatchOutsideEffect, first.marker);
+
+    const effect = effectModule();
+    const bang = { start: endOf(base) - 1, end: endOf(base) };
+    edit(startOf(base), startOf(base), "(yield* ");
+    visit(base.expression, context);
+    edit(bang.start, bang.end, ".pipe(");
+
+    // Parentheses to close after the last clause.
+    let open = 2;
+    clauses.forEach(({ handler, marker }, index) => {
+      const parameter = handler.parameters[0];
+      const name: Piece =
+        parameter === undefined ? "__ets_error" : { copy: rangeOf(parameter.name) };
+      const type = parameter?.type;
+      const previousIsTyped =
+        index > 0 && clauses[index - 1]?.handler.parameters[0]?.type !== undefined;
+      if (index > 0 && !previousIsTyped) report(EtsError.UnreachableCatch, marker);
+
+      const handlerStart: Piece[] = ["(", name, ") => ", effect, ".gen(function* () "];
+      let header: Piece[];
+      if (type !== undefined) {
+        const members = isUnionTypeNode(type) ? [...type.types] : [type];
+        const checks = members.flatMap((member, memberIndex): Piece[] => [
+          memberIndex === 0 ? "" : " || ",
+          "__ets_error instanceof ",
+          { copy: rangeOf(member) },
+        ]);
+        header = [
+          effect,
+          ".catchIf((__ets_error): __ets_error is ",
+          { copy: rangeOf(type) },
+          " => ",
+          ...checks,
+          ", ",
+          ...handlerStart,
+        ];
+        open++;
+      } else if (index === 0) {
+        header = [effect, ".catch(", ...handlerStart];
+        open++;
+      } else {
+        // The `orElse` of the previous `catchIf`.
+        header = handlerStart;
+      }
+      edit(marker.start, marker.open, ...header, lineBreaksIn(marker.start, marker.open));
+      visit(handler.body, { kind: "effect" });
+
+      const next = clauses[index + 1];
+      const nextIsTyped = next?.handler.parameters[0]?.type !== undefined;
+      const suffix: Piece[] =
+        next === undefined
+          ? [")", ")".repeat(open)]
+          : type === undefined
+            ? [")"]
+            : nextIsTyped
+              ? ["), (__ets_rest) => ", effect, ".fail(__ets_rest).pipe("]
+              : ["), "];
+      if (next !== undefined && type !== undefined && nextIsTyped) open++;
+      edit(marker.close, marker.close, ...suffix);
+    });
+  };
+
+  const rangeOf = (node: Node): Range => ({ start: startOf(node), end: endOf(node) });
+
+  /** Line breaks in a replaced source range, kept so that line numbers do not change. */
+  const lineBreaksIn = (start: number, end: number): string =>
+    "\n".repeat(source.slice(start, end).split("\n").length - 1);
 
   const visitFunction = (node: Node, marker: FunctionMarker | undefined): void => {
     const body = (node as { body?: Node }).body;
@@ -539,7 +669,15 @@ function findMarkerCandidates(source: string): Marker[] {
   // Arguments of a marker are ordinary expressions, not markers.
   let argumentsEnd = -1;
 
+  // Indices of closing braces of `catch` clauses, which another clause may follow.
+  const catchCloses = new Set<number>();
+
   for (let index = 0; index < tokens.length; index++) {
+    const catchMarker = catchMarkerAt(tokens, index, catchCloses);
+    if (catchMarker !== undefined) {
+      candidates.push(catchMarker);
+      continue;
+    }
     const keyword = tokens[index];
     if (
       keyword === undefined ||
@@ -585,6 +723,41 @@ function findMarkerCandidates(source: string): Marker[] {
     if (args !== undefined) argumentsEnd = args.end;
   }
   return candidates;
+}
+
+/** Matches `catch (params) {` or `catch {` after `!` or after another clause. */
+function catchMarkerAt(
+  tokens: readonly Token[],
+  index: number,
+  catchCloses: Set<number>,
+): CatchMarker | undefined {
+  const keyword = tokens[index];
+  const previous = tokens[index - 1];
+  if (
+    keyword?.kind !== SyntaxKind.CatchKeyword ||
+    (previous?.kind !== SyntaxKind.ExclamationToken && !catchCloses.has(index - 1))
+  ) {
+    return undefined;
+  }
+  let braceIndex = index + 1;
+  const parameters = tokens[braceIndex];
+  const hasParameters = parameters?.kind === SyntaxKind.OpenParenToken;
+  if (hasParameters) {
+    if (parameters.match === undefined) return undefined;
+    braceIndex = parameters.match + 1;
+  }
+  const brace = tokens[braceIndex];
+  const close = brace?.match === undefined ? undefined : tokens[brace.match];
+  if (brace?.kind !== SyntaxKind.OpenBraceToken || close === undefined) return undefined;
+  if (brace.match !== undefined) catchCloses.add(brace.match);
+  return {
+    kind: "catch",
+    start: keyword.start,
+    end: keyword.end,
+    hasParameters,
+    open: brace.start,
+    close: close.end,
+  };
 }
 
 /** Determines what a marker applies to from the tokens after it. */
@@ -697,6 +870,8 @@ function anchorOf(marker: Marker): number {
     case "declaration":
     case "layer":
       return marker.name.start;
+    case "catch":
+      return marker.open;
   }
 }
 
@@ -709,9 +884,15 @@ function nodeAnchors(
   const asyncModifier = modifiers(node).find((m) => m.kind === SyntaxKind.AsyncKeyword);
 
   if (isArrowFunction(node)) {
-    return isBlockShape(node)
-      ? [{ kind: "block", position: startOf(node.body) }]
-      : [{ kind: "function", position: startOf(node) }];
+    if (isBlockShape(node)) return [{ kind: "block", position: startOf(node.body) }];
+    const anchors: { kind: Marker["kind"]; position: number }[] = [
+      { kind: "function", position: startOf(node) },
+    ];
+    // A `catch` clause parses as the only argument of a call.
+    if (isCallExpression(node.parent) && isBlock(node.body)) {
+      anchors.push({ kind: "catch", position: startOf(node.body) });
+    }
+    return anchors;
   }
   if (isTypeAliasDeclaration(node) && isTypeLiteralNode(node.type)) {
     return [{ kind: "declaration", position: startOf(node.name) }];
@@ -736,7 +917,7 @@ function nodeAnchors(
 }
 
 /** Whether `node` has the shape that `prepare` gives to a block. */
-function isBlockShape(node: Node): node is Node & { body: Node } {
+function isBlockShape(node: Node): boolean {
   return (
     isArrowFunction(node) &&
     isBlock(node.body) &&
