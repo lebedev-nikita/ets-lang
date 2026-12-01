@@ -196,6 +196,65 @@ describe("function markers", () => {
   });
 });
 
+describe("catch", () => {
+  test("handles errors of the unwrapped effect", async () => {
+    expect(await code("effect function f() { return a()! catch (e: A) { return 1 } }")).toBe(
+      "function f() { return __ets_Effect.gen(function* () { return (yield* a().pipe( " +
+        "__ets_Effect.catchIf((__ets_error): __ets_error is A => __ets_error instanceof A, " +
+        "(e) => __ets_Effect.gen(function* () { return 1 })))) }); }" +
+        IMPORT,
+    );
+  });
+
+  test("checks every member of a union", async () => {
+    expect(await code("const p = effect { return a()! catch (e: A | B) { return 1 } };")).toContain(
+      "__ets_error instanceof A || __ets_error instanceof B",
+    );
+  });
+
+  test("chains typed clauses as alternatives", async () => {
+    const result = await code(
+      "const p = effect { return a()! catch (e: A) { return 1 } catch (e: B) { return 2 } };",
+    );
+    expect(result).toContain(
+      "(__ets_rest) => __ets_Effect.fail(__ets_rest).pipe( __ets_Effect.catchIf(",
+    );
+  });
+
+  test("a clause without a type catches the rest", async () => {
+    expect(await code("const p = effect { return a()! catch { return 0 } };")).toBe(
+      "const p = __ets_Effect.gen(function* () { return (yield* a().pipe( " +
+        "__ets_Effect.catch((__ets_error) => __ets_Effect.gen(function* () { return 0 })))) });" +
+        IMPORT,
+    );
+  });
+
+  test("keeps line numbers", async () => {
+    const source =
+      "const p = effect {\n  return a()!\n    catch (e: A)\n    {\n      return 1;\n    }\n};";
+    expect((await code(source)).split("\n").length).toBe(source.split("\n").length + 2);
+  });
+
+  test("is an error outside effect contexts", async () => {
+    expect(await errorCodes("function f() { return a()! catch (e) { return 1 } }")).toEqual([
+      EtsError.CatchOutsideEffect.code,
+    ]);
+  });
+
+  test("reports clauses after a clause without a type", async () => {
+    expect(
+      await errorCodes(
+        "const p = effect { return a()! catch (e) { return 1 } catch (e: A) { return 2 } };",
+      ),
+    ).toEqual([EtsError.UnreachableCatch.code]);
+  });
+
+  test("leaves try/catch alone", async () => {
+    const source = "try { x() } catch (e) { y() }";
+    expect(await code(source)).toBe(source);
+  });
+});
+
 describe("layers", () => {
   test("without parameters are constants", async () => {
     expect(await code("export layer(Store) StoreLive {\n  return { n: 1 };\n}")).toBe(
