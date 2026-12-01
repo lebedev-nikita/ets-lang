@@ -12,7 +12,7 @@ effect function getUser(userId: number) {
 // (userId: number) => Effect<User, UserNotFound, Database>
 ```
 
-Status: early prototype. Effect functions, `gen` blocks, `!` and `throw` type-check with `tsc` and run with Bun and Vite; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
+Status: early prototype. Effect functions, `gen` blocks, `!`, `throw`, and `error` and `service` declarations type-check with `tsc` and run with Bun and Vite; the rest of the language is designed but not implemented. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
 
 ## Quick start
 
@@ -62,9 +62,10 @@ TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` on
 | `throw x`                         | fail the effect with a typed error                               | implemented |
 | `gen M { ... }`                   | inline `M.gen` block for `Effect`, `Option`, `Result` and others | implemented |
 | `x?`, `x?!`                       | catch an exception as a `Result`; catch and propagate            | planned     |
-| `error X { ... }`                 | declare a tagged error                                           | planned     |
+| `error X { ... }`                 | declare a tagged error                                           | implemented |
 | `catch (e: X)`                    | catch errors by tag                                              | planned     |
-| `service`, `layer`                | declare services and their implementations                       | planned     |
+| `service X { ... }`               | declare a service                                                | implemented |
+| `layer`                           | declare a service implementation                                 | planned     |
 
 TypeScript's non-null assertion and enums are not part of the language.
 

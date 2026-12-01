@@ -7,6 +7,8 @@ import {
   isNonNullExpression,
   isParenthesizedExpression,
   isThrowStatement,
+  isTypeAliasDeclaration,
+  isTypeLiteralNode,
 } from "typescript/ast/is";
 import { createScanner } from "typescript/ast/scanner";
 import type { API } from "typescript/async";
@@ -16,8 +18,10 @@ import {
   type TransformResult,
 } from "ts-content-mapper";
 
-/** Name under which generated code imports the `Effect` module. */
+/** Names under which generated code imports modules of `effect`. */
 const EFFECT = "__ets_Effect";
+const DATA = "__ets_Data";
+const CONTEXT = "__ets_Context";
 
 /** Language errors that the translator detects without type information. */
 export const EtsError = {
@@ -63,7 +67,21 @@ interface GenMarker extends Range {
   readonly close: number;
 }
 
-type Marker = EffectMarker | GenMarker;
+/**
+ * A declaration `error X { ... }` or `service X { ... }`; `start` and `end`
+ * span the keyword.
+ */
+interface DeclarationMarker extends Range {
+  readonly kind: "declaration";
+  readonly keyword: "error" | "service";
+  readonly name: Range;
+  /** Position of the opening brace. */
+  readonly open: number;
+  /** Position after the closing brace. */
+  readonly close: number;
+}
+
+type Marker = EffectMarker | GenMarker | DeclarationMarker;
 
 /** Generated text: synthesized, a copy of a source range, or text mapped to a source range. */
 type Piece = string | { readonly copy: Range } | { readonly atom: string; readonly to: Range };
@@ -140,13 +158,23 @@ interface Parsed {
  * - `effect` is replaced with spaces of equal length;
  * - `gen M {` becomes `(()=>  {`, padded with spaces to the same length, and
  *   `)` is inserted after the block, so the block parses as a parenthesized
- *   arrow function body that allows `return` and member access after it.
+ *   arrow function body that allows `return` and member access after it;
+ * - `error X {` and `service X {` become `type X={`, padded with spaces to the
+ *   same length, so the body parses as a type literal.
  */
 function prepare(source: string, markers: readonly Marker[]) {
   const edits: { start: number; end: number; text: string }[] = [];
   for (const marker of markers) {
     if (marker.kind === "effect") {
       edits.push({ ...marker, text: " ".repeat(marker.end - marker.start) });
+    } else if (marker.kind === "declaration") {
+      // `type` is shorter than both keywords, which leaves room for `=`.
+      const text = `type${source.slice(marker.end, marker.name.end)}=`;
+      edits.push({
+        start: marker.start,
+        end: marker.open,
+        text: text.padEnd(marker.open - marker.start),
+      });
     } else {
       edits.push({
         start: marker.start,
@@ -195,6 +223,10 @@ function translate(
     const marker = markers.get(node);
     if (marker?.kind === "gen" && isArrowFunction(node)) {
       visitGenBlock(node, marker);
+      return;
+    }
+    if (marker?.kind === "declaration") {
+      visitDeclaration(marker);
       return;
     }
     if (FUNCTION_KINDS.has(node.kind)) {
@@ -289,9 +321,33 @@ function translate(
     edit(marker.close, marker.close, ")");
   };
 
+  /**
+   * `error X { ... }` becomes `class X extends Data.TaggedError("X")<{ ... }> {}`;
+   * `service X { ... }` becomes `class X extends Context.Service<X, { ... }>()("X") {}`.
+   * The body is a type and is copied as is.
+   */
+  const visitDeclaration = ({ keyword, start, name, close }: DeclarationMarker): void => {
+    const tag = JSON.stringify(source.slice(name.start, name.end));
+    edit(start, name.start, "class ");
+    if (keyword === "error") {
+      edit(name.end, name.end, ` extends ${DATA}.TaggedError(${tag})<`);
+      edit(close, close, "> {}");
+    } else {
+      edit(name.end, name.end, ` extends ${CONTEXT}.Service<`, { copy: name }, ", ");
+      edit(close, close, `>()(${tag}) {}`);
+    }
+  };
+
   visit(sourceFile, undefined);
-  const importsEffect = [...markers.values()].some((marker) => marker.kind === "effect");
-  return generate(source, edits, diagnostics, importsEffect);
+  const used = [...markers.values()];
+  const imports = [
+    used.some((marker) => marker.kind === "effect") && `Effect as ${EFFECT}`,
+    used.some((marker) => marker.kind === "declaration" && marker.keyword === "error") &&
+      `Data as ${DATA}`,
+    used.some((marker) => marker.kind === "declaration" && marker.keyword === "service") &&
+      `Context as ${CONTEXT}`,
+  ].filter((name) => name !== false);
+  return generate(source, edits, diagnostics, imports);
 }
 
 function modifiers(node: Node): readonly Node[] {
@@ -309,20 +365,21 @@ interface Token extends Range {
  *
  * - `effect` followed by a token that can start a function: `function`,
  *   `async`, an arrow parameter name, `(` or `<`;
- * - `gen` followed by an identifier or a dotted name and `{`.
+ * - `gen` followed by an identifier or a dotted name and `{`;
+ * - `error` or `service` followed by an identifier and `{`.
  *
  * Like `async`, a marker must be on the same line as the token after it:
  * otherwise automatic semicolon insertion makes it a separate statement.
  *
- * `effect` and `gen` are contextual keywords, so candidates are verified
+ * All of them are contextual keywords, so candidates are verified
  * against the parse tree. The scanner only needs to tokenize template literals
  * and regular expressions correctly.
  */
 function findMarkerCandidates(source: string): Marker[] {
   const scanner = createScanner(true, undefined, source);
   const candidates: Marker[] = [];
-  // The `gen` marker that owns each open brace, if any.
-  const braces: (GenMarker | undefined)[] = [];
+  // The marker that owns each open brace, if any.
+  const braces: (GenMarker | DeclarationMarker | undefined)[] = [];
   // Brace depth at each open `${` of a template literal.
   const templateDepths: number[] = [];
   const tokens: Token[] = [];
@@ -349,12 +406,13 @@ function findMarkerCandidates(source: string): Marker[] {
     if (kind === SyntaxKind.TemplateHead || kind === SyntaxKind.TemplateMiddle) {
       templateDepths.push(braces.length);
     } else if (kind === SyntaxKind.OpenBraceToken) {
-      const gen = genMarkerBefore(tokens, token.start);
-      if (gen !== undefined) candidates.push(gen);
-      braces.push(gen);
+      const owner =
+        genMarkerBefore(tokens, token.start) ?? declarationMarkerBefore(tokens, token.start);
+      if (owner !== undefined) candidates.push(owner);
+      braces.push(owner);
     } else if (kind === SyntaxKind.CloseBraceToken) {
-      const gen = braces.pop();
-      if (gen !== undefined) (gen as { close: number }).close = token.end;
+      const owner = braces.pop();
+      if (owner !== undefined) (owner as { close: number }).close = token.end;
     }
 
     const previous = tokens.at(-1);
@@ -376,7 +434,7 @@ function findMarkerCandidates(source: string): Marker[] {
     }
     tokens.push(token);
   }
-  // A `gen` block without a closing brace cannot be translated.
+  // A block without a closing brace cannot be translated.
   return candidates.filter((marker) => marker.kind === "effect" || marker.close > marker.open);
 }
 
@@ -404,6 +462,32 @@ function genMarkerBefore(tokens: readonly Token[], open: number): GenMarker | un
     start: gen.start,
     end: gen.end,
     module: { start: first.start, end: last.end },
+    open,
+    close: -1,
+  };
+}
+
+/** Matches `error Name {` or `service Name {` ending right before `open`. */
+function declarationMarkerBefore(
+  tokens: readonly Token[],
+  open: number,
+): DeclarationMarker | undefined {
+  const name = tokens.at(-1);
+  const keyword = tokens.at(-2);
+  if (
+    name?.kind !== SyntaxKind.Identifier ||
+    name.lineBreakBefore ||
+    keyword?.kind !== SyntaxKind.Identifier ||
+    (keyword.value !== "error" && keyword.value !== "service")
+  ) {
+    return undefined;
+  }
+  return {
+    kind: "declaration",
+    keyword: keyword.value,
+    start: keyword.start,
+    end: keyword.end,
+    name: { start: name.start, end: name.end },
     open,
     close: -1,
   };
@@ -442,13 +526,20 @@ function matchMarkers(
   const visit = (node: Node): void => {
     const position = markerPosition(sourceFile, node);
     const marker = position === undefined ? undefined : byPosition.get(toSource(position));
-    if (marker !== undefined && (marker.kind === "gen") === isGenBlock(node)) {
+    if (marker !== undefined && marker.kind === markerKind(node)) {
       result.set(node, marker);
     }
     node.forEachChild(visit);
   };
   visit(sourceFile);
   return result;
+}
+
+/** The kind of marker that `node` can carry. */
+function markerKind(node: Node): Marker["kind"] {
+  if (isGenBlock(node)) return "gen";
+  if (isTypeAliasDeclaration(node)) return "declaration";
+  return "effect";
 }
 
 /** Whether `node` has the shape that `prepare` gives to a `gen` block. */
@@ -476,6 +567,9 @@ function markerPosition(sourceFile: SourceFile, node: Node): number | undefined 
   if (isArrowFunction(node)) {
     return isGenBlock(node) ? node.body.getStart(sourceFile) : node.getStart(sourceFile);
   }
+  if (isTypeAliasDeclaration(node) && isTypeLiteralNode(node.type)) {
+    return node.type.getStart(sourceFile);
+  }
   return undefined;
 }
 
@@ -483,7 +577,7 @@ function generate(
   source: string,
   edits: readonly Edit[],
   diagnostics: ContentMapperDiagnostic[],
-  importsEffect: boolean,
+  imports: readonly string[],
 ): TransformResult {
   const sorted = edits.toSorted((a, b) => a.start - b.start || a.seq - b.seq);
   const builder = new MappedCodeBuilder(source);
@@ -499,7 +593,7 @@ function generate(
     cursor = Math.max(cursor, end);
   }
   if (source.length > cursor) builder.appendVerbatim(cursor, source.length);
-  if (importsEffect) builder.append(`\nimport { Effect as ${EFFECT} } from "effect";\n`);
+  if (imports.length > 0) builder.append(`\nimport { ${imports.join(", ")} } from "effect";\n`);
 
   return { ...builder.build(".ts"), diagnostics };
 }

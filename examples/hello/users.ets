@@ -1,16 +1,15 @@
-import { Context, Data, Effect } from "effect";
+import { Effect } from "effect";
 
-export class UserNotFound extends Data.TaggedError("UserNotFound")<{ readonly id: number }> {}
+export error UserNotFound { id: number }
 
 export interface User {
   readonly id: number;
   readonly name: string;
 }
 
-export class Users extends Context.Service<
-  Users,
-  { find(id: number): Effect.Effect<User | undefined> }
->()("hello/Users") {}
+export service Users {
+  find(id: number): Effect.Effect<User | undefined>;
+}
 
 export effect function getUser(id: number) {
   const users = Users!;

@@ -149,6 +149,53 @@ describe("gen blocks", () => {
   });
 });
 
+describe("declarations", () => {
+  test("error declares a tagged error class", async () => {
+    expect(await code("export error NotFound { id: number }")).toBe(
+      'export class NotFound extends __ets_Data.TaggedError("NotFound")< { id: number }> {}' +
+        '\nimport { Data as __ets_Data } from "effect";\n',
+    );
+  });
+
+  test("service declares a service class", async () => {
+    expect(await code("service Users {\n  find(id: number): Effect.Effect<User>;\n}")).toBe(
+      'class Users extends __ets_Context.Service<Users,  {\n  find(id: number): Effect.Effect<User>;\n}>()("Users") {}' +
+        '\nimport { Context as __ets_Context } from "effect";\n',
+    );
+  });
+
+  test("keep line breaks before the body", async () => {
+    const result = await code("service Users\n{\n}\nerror E\n{}\n");
+    expect(result.split("\n").slice(0, 5)).toEqual([
+      "class Users extends __ets_Context.Service<Users, ",
+      "{",
+      '}>()("Users") {}',
+      'class E extends __ets_Data.TaggedError("E")<',
+      "{}> {}",
+    ]);
+  });
+
+  test("keep `error` and `service` when they are ordinary identifiers", async () => {
+    const source = "const error = 1, service = 2;\nerror\nFoo {}\nservice\nBar {}\n";
+    expect(await code(source)).toBe(source);
+  });
+
+  test("map the declared name back to the source", async () => {
+    const source = "service Users {}";
+    const { text, mappings = [] } = await transform(source);
+    const names = mappings
+      .map(([virtualStart, virtualLength, originalStart]) => [
+        text.slice(virtualStart, virtualStart + virtualLength),
+        originalStart,
+      ])
+      .filter(([name]) => name === "Users");
+    expect(names).toEqual([
+      ["Users", 8],
+      ["Users", 8],
+    ]);
+  });
+});
+
 describe("throw", () => {
   test("fails the effect inside effect functions", async () => {
     expect(await code("effect function f() { throw new E(); }")).toBe(

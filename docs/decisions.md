@@ -104,9 +104,13 @@ try {
 }
 ```
 
+`error X { fields }` declares a tagged error class: `class X extends Data.TaggedError("X")<{ fields }> {}`. The fields are a type literal and become read-only properties; an error without fields is declared with `{}` and constructed with `new X()`. A `message` field becomes the error message.
+
 Errors are tagged so that they can be caught by tag. Throwing plain objects such as `throw { type: "user not found" }` is not supported.
 
-Status: planned. Open: `return`, `break` and `continue` inside `try` blocks.
+`error` is a contextual keyword: a declaration starts with `error Name {` with `error` and the name on the same line.
+
+Status: `error` declarations are implemented; `try`/`catch` is planned. Open: `return`, `break` and `continue` inside `try` blocks.
 
 ### 10. Services are accessed with `!`
 
@@ -123,7 +127,11 @@ layer DatabaseLive provides Database {
 }
 ```
 
-Status: access is implemented; declarations are planned.
+`service X { members }` declares a service class: `class X extends Context.Service<X, { members }>()("X") {}`. The members are a type literal; `X.of(...)` builds an implementation and `X!` accesses it. `service` is a contextual keyword, like `error`.
+
+The service key is the service name. Effect identifies services by key, so two services with the same name in one program would share a key. Open: a syntax to set the key explicitly, for libraries that need a unique key such as `"my-package/Database"`.
+
+Status: access and `service` declarations are implemented; `layer` declarations are planned. Open: layers that take parameters, such as a file path, as `layerFile(path)` in `examples/todo` does.
 
 ### 11. No enums
 
@@ -193,6 +201,8 @@ function getUser(id: number) {
 Rejected: `const getUser = Effect.fn("getUser")(function* (...) { ... })`. Its automatic tracing span is useful, but it loses hoisting of function declarations, generic type parameters and overloads. Tracing can be added to the wrapper later.
 
 Known limitation: `this` and `arguments` inside an effect function refer to the inner generator.
+
+Open: effect functions appear as `<anonymous>` in Effect traces. Naming them, as `Effect.fn("name")` does, needs its own syntax.
 
 ### 17. Language errors are content mapper diagnostics
 

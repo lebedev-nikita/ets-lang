@@ -1,7 +1,7 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { TodoStore } from "./store.ets";
+import { layerFile, TodoStore } from "./store.ets";
 
 /** Prints a message for an expected failure and sets a failing exit code. */
 const fail = effect (message: string) => {
@@ -52,7 +52,7 @@ const done = Command.make(
 
 todo.pipe(
   Command.withSubcommands([add, list, done]),
-  Command.provide(({ file }) => TodoStore.layerFile(file)),
+  Command.provide(({ file }) => layerFile(file)),
   Command.run({ version: "0.0.0" }),
   Effect.catchTags({
     TodoNotFound: (error) => fail(`No todo with id ${error.id}`),

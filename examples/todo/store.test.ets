@@ -4,10 +4,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { TodoStore } from "./store.ets";
+import { layerFile, TodoStore } from "./store.ets";
 
 const withStore = (path: string) =>
-  Effect.provide(TodoStore.layerFile(path).pipe(Layer.provide(NodeServices.layer)));
+  Effect.provide(layerFile(path).pipe(Layer.provide(NodeServices.layer)));
 
 const tempFile = () => join(mkdtempSync(join(tmpdir(), "todo-")), "todos.json");
 

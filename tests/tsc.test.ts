@@ -16,6 +16,8 @@ describe("tsc --runExternalCode", () => {
       { file: "types.ets", line: 17, column: 3, code: "TS2339" },
       // `gen Math`, which has no `gen`
       { file: "types.ets", line: 20, column: 15, code: "TS2339" },
+      // a field of a declared error with the wrong type
+      { file: "types.ets", line: 25, column: 32, code: "TS2322" },
     ]);
   });
 

@@ -20,3 +20,6 @@ const noFail = gen Option {
 const noGen = gen Math {
   return 1;
 };
+
+error Missing { id: number }
+const badField = new Missing({ id: "1" });
