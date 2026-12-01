@@ -5,15 +5,23 @@
   "description": "A TypeScript dialect with first-class syntax for Effect.",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./bun": "./src/bun.ts",
+    "./bun-preload": "./src/+bunPreload.ts",
+    "./vite": "./src/vite.ts",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "prepare": "skills-npm --agents claude-code,fx,pi --yes"
   },
   "dependencies": {
+    "@jridgewell/gen-mapping": "^0.3.13",
     "effect": "^4.1.7",
     "ts-content-mapper": "0.1.1",
     "typescript": "7.1.0-beta"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
     "@types/node": "^26",
     "skills-npm": "^4.1.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",

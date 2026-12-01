@@ -5,7 +5,7 @@
     "moduleDetection": "force",
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "types": ["node"],
+    "types": ["node", "bun"],
     "strict": true,
     "noUnusedLocals": true,
     "noEmit": true,

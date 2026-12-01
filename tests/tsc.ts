@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -17,13 +16,6 @@ export interface Diagnostic {
  * package as the content mapper for `.ets` files.
  */
 export function checkFixture(name: string): Diagnostic[] {
-  // Fixture projects resolve the `ets-lang` content mapper package from here.
-  const link = join(fixtures, "node_modules", "ets-lang");
-  if (!existsSync(link)) {
-    mkdirSync(join(fixtures, "node_modules"), { recursive: true });
-    symlinkSync(root, link, "dir");
-  }
-
   const result = spawnSync(
     join(root, "node_modules", ".bin", "tsc"),
     ["--runExternalCode", "--pretty", "false", "-p", join(fixtures, name, "tsconfig.json")],

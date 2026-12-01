@@ -7,6 +7,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "contentMappers": [{ "package": "ets-lang", "extensions": [".ets"] }],
+  "contentMappers": [{ "package": "../../..", "extensions": [".ets"] }],
   "include": ["*.ets"]
 }
