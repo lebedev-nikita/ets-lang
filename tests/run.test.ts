@@ -74,6 +74,10 @@ describe("running .ets", () => {
       expect(todo("add", "Write a program").stdout).toBe("Added #1: Write a program\n");
       expect(todo("done", "1").stdout).toBe("Done #1: Write a program\n");
       expect(todo("list").stdout).toBe("[x] #1 Write a program\n");
+      writeFileSync(join(dir, "more.yaml"), "- Read the docs\n");
+      expect(todo("import", "more.yaml").stdout).toBe("Added #2: Read the docs\n");
+      writeFileSync(join(dir, "bad.yaml"), "- [unclosed\n");
+      expect(todo("import", "bad.yaml").stderr).toMatch(/^Cannot import bad.yaml: YAMLParseError/);
       const missing = todo("done", "42");
       expect(missing.stderr).toBe("No todo with id 42\n");
       expect(missing.status).toBe(1);
