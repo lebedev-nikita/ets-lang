@@ -13,11 +13,11 @@ effect function notYieldable() {
   42!;
 }
 
-const noFail = gen Option {
+const noFail = gen(Option) {
   throw new Error();
 };
 
-const noGen = gen Math {
+const noGen = gen(Math) {
   return 1;
 };
 

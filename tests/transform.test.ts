@@ -97,33 +97,48 @@ describe("`!`", () => {
   });
 });
 
-describe("gen blocks", () => {
-  test("translate to M.gen", async () => {
-    expect(await code("const o = gen Option {\n  return x! + 1;\n};")).toBe(
+describe("blocks", () => {
+  test("effect { } is an Effect.gen block", async () => {
+    expect(await code("const p = effect {\n  return a()!;\n};")).toBe(
+      "const p = __ets_Effect.gen(function* () {\n  return (yield* a());\n});" + IMPORT,
+    );
+  });
+
+  test("gen(M) { } is an M.gen block", async () => {
+    expect(await code("const o = gen(Option) {\n  return x! + 1;\n};")).toBe(
       "const o = Option.gen(function* () {\n  return (yield* x) + 1;\n});",
     );
   });
 
-  test("accept a dotted module name", async () => {
-    expect(await code("const a = gen My.Module { return 1 };")).toBe(
+  test("gen accepts any module expression", async () => {
+    expect(await code("const a = gen(My.Module) { return 1 };")).toBe(
       "const a = My.Module.gen(function* () { return 1 });",
     );
   });
 
   test("allow member access after the block", async () => {
-    expect(await code("const p = gen Effect { return 1 }.pipe(f);\nconst q = 2;")).toBe(
-      "const p = Effect.gen(function* () { return 1 }).pipe(f);\nconst q = 2;",
+    expect(await code("const p = effect { return 1 }.pipe(f);\nconst q = 2;")).toBe(
+      "const p = __ets_Effect.gen(function* () { return 1 }).pipe(f);\nconst q = 2;" + IMPORT,
+    );
+  });
+
+  test("effect(args) { } adds a span", async () => {
+    expect(await code('const p = effect("load") { return 1 };')).toBe(
+      'const p = __ets_Effect.gen(function* () { return 1 }).pipe(__ets_Effect.withSpan("load"));' +
+        IMPORT,
     );
   });
 
   test("fail with M.fail on throw", async () => {
-    expect(await code("const r = gen Result { throw e; };")).toBe(
+    expect(await code("const r = gen(Result) { throw e; };")).toBe(
       "const r = Result.gen(function* () { return yield* Result.fail(e); });",
     );
   });
 
   test("own the `!` and `throw` inside them", async () => {
-    expect(await code("effect function f() { const o = gen Option { return a! }; throw e; }")).toBe(
+    expect(
+      await code("effect function f() { const o = gen(Option) { return a! }; throw e; }"),
+    ).toBe(
       "function f() { return __ets_Effect.gen(function* () { " +
         "const o = Option.gen(function* () { return (yield* a) }); " +
         "return yield* __ets_Effect.fail(e); }); }" +
@@ -131,13 +146,16 @@ describe("gen blocks", () => {
     );
   });
 
-  test("keep `gen` when it is an ordinary identifier", async () => {
-    const source = "const gen = 1;\ngen\nfoo\n{ }\neffect\nfunction f() {}\n";
+  test("keep `effect` and `gen` when they are ordinary code", async () => {
+    const source =
+      "const gen = 1;\ngen\nfoo\n{ }\neffect\nfunction f() {}\n" +
+      "class K { effect(x) { return x } gen(y) { return y } }\n" +
+      "const o = { effect(x) { return x } };\nconst y = effect(1);\n";
     expect(await code(source)).toBe(source);
   });
 
   test("map the module name, `gen` and `throw` back to the source", async () => {
-    const source = "const r = gen Result { throw e; };";
+    const source = "const r = gen(Result) { throw e; };";
     const { text, mappings = [] } = await transform(source);
     const mapped = mappings.map(([virtualStart, virtualLength, originalStart, originalLength]) => [
       text.slice(virtualStart, virtualStart + virtualLength),
@@ -146,6 +164,54 @@ describe("gen blocks", () => {
     expect(mapped).toContainEqual(["Result", "Result"]);
     expect(mapped).toContainEqual(["gen", "gen"]);
     expect(mapped).toContainEqual(["fail", "throw"]);
+  });
+});
+
+describe("function markers", () => {
+  test("effect before a method", async () => {
+    expect(await code("const s = { effect add(t) { return save(t)!; } };")).toBe(
+      "const s = { add(t) { return __ets_Effect.gen(function* () { return (yield* save(t)); }); } };" +
+        IMPORT,
+    );
+  });
+
+  test("effect(args) before a function adds a span", async () => {
+    expect(await code('effect("users.get") function get(id) { return find(id)!; }')).toBe(
+      "function get(id) { return __ets_Effect.gen(function* () { return (yield* find(id)); })" +
+        '.pipe(__ets_Effect.withSpan("users.get")); }' +
+        IMPORT,
+    );
+  });
+
+  test("gen(M) before a function", async () => {
+    expect(await code("const f = gen(Option) (a: number) => a;")).toBe(
+      "const f = (a: number) => Option.gen(function* () { return a });",
+    );
+  });
+
+  test("`!` works in plain generator functions, where `throw` stays", async () => {
+    expect(await code('const f = Effect.fn("f")(function* () { const d = Db!; throw e; });')).toBe(
+      'const f = Effect.fn("f")(function* () { const d = (yield* Db); throw e; });',
+    );
+  });
+});
+
+describe("layers", () => {
+  test("without parameters are constants", async () => {
+    expect(await code("export layer(Store) StoreLive {\n  return { n: 1 };\n}")).toBe(
+      "export const StoreLive = __ets_Layer.effect(Store, __ets_Effect.gen(function* ()  {\n  return { n: 1 };\n}));" +
+        '\nimport { Layer as __ets_Layer, Effect as __ets_Effect } from "effect";\n',
+    );
+  });
+
+  test("with parameters are functions", async () => {
+    expect(
+      await code("layer(Store) StoreFile(path: string) { return { path: read(path)! }; }"),
+    ).toBe(
+      "function StoreFile(path: string) { return __ets_Layer.effect(Store, __ets_Effect.gen(function* () " +
+        "{ return { path: (yield* read(path)) }; })); }" +
+        '\nimport { Layer as __ets_Layer, Effect as __ets_Effect } from "effect";\n',
+    );
   });
 });
 
@@ -193,6 +259,16 @@ describe("declarations", () => {
       ["Users", 8],
       ["Users", 8],
     ]);
+  });
+  test("arguments set the service key and the error tag", async () => {
+    expect(await code('service("my/Db") Db {}')).toBe(
+      'class Db extends __ets_Context.Service<Db,  {}>()("my/Db") {}' +
+        '\nimport { Context as __ets_Context } from "effect";\n',
+    );
+    expect(await code('error("legacy/E") E {}')).toBe(
+      'class E extends __ets_Data.TaggedError("legacy/E")< {}> {}' +
+        '\nimport { Data as __ets_Data } from "effect";\n',
+    );
   });
 });
 
