@@ -1,0 +1,5 @@
+# The extension is bundled into dist/extension.cjs.
+src/**
+node_modules/**
+bun.lock
+*.vsix

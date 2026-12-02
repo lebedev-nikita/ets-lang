@@ -6,10 +6,32 @@ import {
   LanguageClient,
   type LanguageClientOptions,
   type ServerOptions,
+  type StaticFeature,
   TransportKind,
 } from "vscode-languageclient/node";
 
 let client: LanguageClient | undefined;
+
+/**
+ * Turns off dynamic registration of document features. When the client
+ * supports it, the server registers every feature for mapped extensions such as
+ * `**\/*.ets` in addition to its static capabilities, and the client would use
+ * both: each hover would show twice. The static capabilities apply to the
+ * document selector of the client, which already covers `.ets` files.
+ * Registered after the built-in features, so it runs last.
+ */
+const staticCapabilitiesOnly: StaticFeature = {
+  fillClientCapabilities(capabilities) {
+    for (const feature of Object.values(capabilities.textDocument ?? {})) {
+      if (typeof feature === "object" && feature !== null && "dynamicRegistration" in feature) {
+        feature.dynamicRegistration = false;
+      }
+    }
+  },
+  initialize() {},
+  getState: () => ({ kind: "static" }),
+  clear() {},
+};
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -28,9 +50,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   // The launcher is a Node module; VS Code runs it with its own Node runtime.
+  // The client adds `--stdio` for the stdio transport.
   const serverOptions: ServerOptions = {
     module: tsc,
-    args: ["--lsp", "--stdio"],
+    args: ["--lsp"],
     transport: TransportKind.stdio,
   };
   const clientOptions: LanguageClientOptions = {
@@ -41,6 +64,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
 
   client = new LanguageClient("ets", "ETS-Lang (TypeScript)", serverOptions, clientOptions);
+  client.registerFeature(staticCapabilitiesOnly);
   context.subscriptions.push(client);
   await client.start();
 }

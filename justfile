@@ -47,3 +47,4 @@ zed:
 # Build the VS Code extension into editors/vscode/dist.
 vscode: editors-install
     cd editors/vscode && bun build src/extension.ts --target node --format cjs --external vscode --outfile dist/extension.cjs
+    cd editors/vscode && ./node_modules/.bin/vsce package --no-dependencies --skip-license --out dist/ets-lang.vsix

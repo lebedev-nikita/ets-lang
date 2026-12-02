@@ -281,4 +281,6 @@ Rejected: an ETS-Lang language server, which would duplicate what the TypeScript
 
 The TypeScript formatter is turned off for `.ets`: it formats the translated code, where the body of an effect function is nested one level deeper inside `Effect.gen`, so its indentation would be wrong. Open: a formatter for `.ets`.
 
-Status: implemented and tested through the language server protocol; not yet tried in the editors themselves.
+The server also registers every feature dynamically for mapped extensions (`**/*.ets`) when the client supports dynamic registration. The VS Code client would then use both the static and the dynamic registrations and show each hover twice, so it declares no dynamic registration for document features.
+
+Status: implemented, tested through the language server protocol and tried in Zed and VS Code: highlighting, hovers, go to definition into other `.ets` files and diagnostics work in both.
