@@ -1,6 +1,6 @@
 # Agent notes
 
-TS Plus translates `.tsp` files to TypeScript. Language design decisions live in [`docs/decisions.md`](docs/decisions.md); check proposed syntax against them.
+TS Plus translates `.tsp` files to TypeScript. Language design decisions live in [`docs/decisions.md`](docs/decisions.md); check proposed syntax against them. Open work, the discussion queue and the backlog are in [`docs/roadmap.md`](docs/roadmap.md).
 
 - TS Plus is TypeScript with optional syntax features that a project enables in the options of its `contentMappers` entry; `src/features.ts` lists them. Without enabled features, `.tsp` is plain TypeScript. Features must stay independent and must not claim the same syntax; TypeScript syntax that a feature takes over is reserved in every `.tsp` file (`ReservedSyntax` in `src/transform.ts`).
 - The package is a TypeScript 7.1 content mapper: `src/+contentMapper.ts` is the process that TypeScript starts, `src/transform.ts` is the translator, and `src/translate.ts` applies the rules of the enabled features over one parse tree.
