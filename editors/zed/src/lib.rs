@@ -1,13 +1,16 @@
 //! Zed support for ETS-Lang: `.ets` files are checked by the TypeScript 7.1
 //! language server of the project, which runs the ETS-Lang content mapper.
+//! The server is started through `ets-lsp` of the ets-lang package, which also
+//! registers the content mapper for `.ets` files outside any tsconfig: Zed
+//! extensions cannot send the request that does it.
 
 use zed_extension_api::{self as zed, LanguageServerId, Result, Worktree, settings::LspSettings};
 
 /// Language server name in `extension.toml` and in the `lsp` settings.
 const SERVER: &str = "ets";
 
-/// The `tsc` launcher of the project's TypeScript, relative to the worktree root.
-const TSC: &str = "node_modules/typescript/bin/tsc";
+/// `ets-lsp` of the ets-lang package, relative to the package.
+const ETS_LSP: &str = "src/+lsp.ts";
 
 struct EtsExtension;
 
@@ -32,11 +35,26 @@ impl zed::Extension for EtsExtension {
             return Ok(zed::Command { command: path, args, env: Vec::new() });
         }
 
-        // The launcher is not checked first: `read_text_file` does not see
-        // ignored directories such as node_modules.
-        let mut args = vec![format!("{}/{TSC}", worktree.root_path())];
-        args.extend(lsp_arguments());
-        Ok(zed::Command { command: zed::node_binary_path()?, args, env: Vec::new() })
+        // The package is the worktree itself in the ets-lang repository. The
+        // script is not checked first: `read_text_file` does not see ignored
+        // directories such as node_modules.
+        let is_package = worktree
+            .read_text_file("package.json")
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .is_some_and(|manifest| manifest["name"] == "ets-lang");
+        let package = if is_package { String::new() } else { "node_modules/ets-lang/".to_string() };
+        // Node.js of the system strips the types of `ets-lsp`; the one that Zed
+        // installs can be too old for it.
+        let node = match worktree.which("node") {
+            Some(node) => node,
+            None => zed::node_binary_path()?,
+        };
+        Ok(zed::Command {
+            command: node,
+            args: vec![format!("{}/{package}{ETS_LSP}", worktree.root_path())],
+            env: Vec::new(),
+        })
     }
 
     fn language_server_initialization_options(

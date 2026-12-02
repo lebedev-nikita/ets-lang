@@ -13,13 +13,16 @@ const root = join(import.meta.dirname, "..");
 const todo = join(root, "examples", "todo");
 const invalid = join(root, "tests", "fixtures", "invalid");
 
-/** A TypeScript 7.1 language server session, as editors start it. */
-async function startServer(folder: string): Promise<MessageConnection> {
-  const server = spawn(
-    process.execPath,
-    [join(root, "node_modules", "typescript", "bin", "tsc"), "--lsp", "--stdio"],
-    { stdio: ["pipe", "pipe", "inherit"] },
-  );
+/**
+ * A TypeScript 7.1 language server session, as editors start it: `tsc`
+ * directly, or through `ets-lsp`.
+ */
+async function startServer(folder: string, command = "tsc"): Promise<MessageConnection> {
+  const args =
+    command === "tsc"
+      ? [join(root, "node_modules", "typescript", "bin", "tsc"), "--lsp", "--stdio"]
+      : [join(root, "src", "+lsp.ts")];
+  const server = spawn(process.execPath, args, { cwd: root, stdio: ["pipe", "pipe", "inherit"] });
   const connection = createMessageConnection(
     new StreamMessageReader(server.stdout),
     new StreamMessageWriter(server.stdin),
@@ -111,6 +114,25 @@ test("reports language errors as diagnostics", async () => {
     );
     expect(report.items.map((item) => item.code)).toEqual(
       expect.arrayContaining([1001, 1002, 1003, 1006, 1007, 1008]),
+    );
+  } finally {
+    await connection.sendRequest("shutdown");
+    await connection.sendNotification("exit");
+    connection.dispose();
+  }
+});
+
+test("ets-lsp shows types in .ets files outside any tsconfig", async () => {
+  const folder = join(root, "tests", "fixtures", "inferred");
+  const connection = await startServer(folder, "ets-lsp");
+  try {
+    const { at } = await open(connection, join(folder, "scratch.ets"));
+    const hover = await connection.sendRequest<{ contents: { value: string } } | null>(
+      "textDocument/hover",
+      at("const value", "const ".length),
+    );
+    expect(hover?.contents.value).toContain(
+      "const value: __ets_Effect.Effect<number, never, never>",
     );
   } finally {
     await connection.sendRequest("shutdown");
