@@ -4,10 +4,14 @@
   "private": true,
   "description": "A TypeScript dialect with first-class syntax for Effect.",
   "license": "MIT",
+  "bin": {
+    "ets-fmt": "./src/+fmt.ts"
+  },
   "type": "module",
   "exports": {
     "./bun": "./src/bun.ts",
     "./bun-preload": "./src/+bunPreload.ts",
+    "./format": "./src/format.ts",
     "./vite": "./src/vite.ts",
     "./package.json": "./package.json"
   },
@@ -17,6 +21,7 @@
   "dependencies": {
     "@jridgewell/gen-mapping": "^0.3.13",
     "effect": "^4.1.7",
+    "oxfmt": "0.79.0",
     "ts-content-mapper": "0.1.1",
     "typescript": "7.1.0-beta"
   },

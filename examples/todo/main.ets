@@ -30,38 +30,26 @@ const add = Command.make(
   },
 ).pipe(Command.withDescription("Add a todo"));
 
-const list = Command.make(
-  "list",
-  {},
-  effect () => {
-    const todos = TodoStore!.list()!;
-    if (todos.length === 0) return Console.log("No todos")!;
-    for (const todo of todos) {
-      Console.log(`${todo.done ? "[x]" : "[ ]"} #${todo.id} ${todo.title}`)!;
-    }
-  },
-).pipe(Command.withDescription("List todos"), Command.withAlias("ls"));
+const list = Command.make("list", {}, effect () => {
+  const todos = TodoStore!.list()!;
+  if (todos.length === 0) return Console.log("No todos")!;
+  for (const todo of todos) {
+    Console.log(`${todo.done ? "[x]" : "[ ]"} #${todo.id} ${todo.title}`)!;
+  }
+}).pipe(Command.withDescription("List todos"), Command.withAlias("ls"));
 
-const done = Command.make(
-  "done",
-  { id: Argument.Int("id") },
-  effect ({ id }) => {
-    const completed = TodoStore!.complete(id)!;
-    Console.log(`Done #${completed.id}: ${completed.title}`)!;
-  },
-).pipe(Command.withDescription("Mark a todo as done"));
+const done = Command.make("done", { id: Argument.Int("id") }, effect ({ id }) => {
+  const completed = TodoStore!.complete(id)!;
+  Console.log(`Done #${completed.id}: ${completed.title}`)!;
+}).pipe(Command.withDescription("Mark a todo as done"));
 
-const importTodos = Command.make(
-  "import",
-  { path: Argument.String("path") },
-  effect ({ path }) => {
-    const store = TodoStore!;
-    for (const title of readTitles(path)!) {
-      const created = store.add(title)!;
-      Console.log(`Added #${created.id}: ${created.title}`)!;
-    }
-  },
-).pipe(Command.withDescription("Add todos from a YAML list"));
+const importTodos = Command.make("import", { path: Argument.String("path") }, effect ({ path }) => {
+  const store = TodoStore!;
+  for (const title of readTitles(path)!) {
+    const created = store.add(title)!;
+    Console.log(`Added #${created.id}: ${created.title}`)!;
+  }
+}).pipe(Command.withDescription("Add todos from a YAML list"));
 
 todo.pipe(
   Command.withSubcommands([add, list, done, importTodos]),

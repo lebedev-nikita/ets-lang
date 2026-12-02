@@ -100,7 +100,7 @@ type EtsError = (typeof EtsError)[keyof typeof EtsError];
 /** Translates `.ets` source to TypeScript; see {@link createTransformer}. */
 export type Transformer = (source: string) => Promise<TransformResult>;
 
-interface Range {
+export interface Range {
   readonly start: number;
   readonly end: number;
 }
@@ -165,7 +165,7 @@ interface TryMarker extends Range {
   readonly kind: "try";
 }
 
-type Marker =
+export type Marker =
   | FunctionMarker
   | BlockMarker
   | DeclarationMarker
@@ -222,26 +222,91 @@ const SCOPE_KINDS: ReadonlySet<SyntaxKind> = new Set([
  * code is unmapped.
  */
 export function createTransformer(api: API): Transformer {
-  const parse = async (markers: readonly Marker[], source: string) => {
+  return (source) =>
+    withMarkers(api, source, (parsed, matched) => translate(source, parsed, matched));
+}
+
+/** A construct with a marker and where the node it applies to lies in the source. */
+export interface MarkerTarget {
+  readonly marker: Marker;
+  /** Kind of the node: a function, an arrow function, a method or another construct. */
+  readonly node: SyntaxKind;
+  /** Start of the function or method name, if it has one. */
+  readonly name: number | undefined;
+  /** Arrow functions: position after `(` of the parameter list, if it has parentheses. */
+  readonly parametersOpen: number | undefined;
+  /** Arrow functions: the parameters. */
+  readonly parameters: readonly Range[];
+}
+
+/** ETS-Lang constructs of a source text. */
+export interface Constructs {
+  readonly markers: readonly MarkerTarget[];
+  /** Starts of `void` expressions, including `try` markers, in source order. */
+  readonly voids: readonly number[];
+}
+
+/** Finds the ETS-Lang constructs of `source`; the formatter builds on it. */
+export function findConstructs(api: API, source: string): Promise<Constructs> {
+  return withMarkers(api, source, ({ sourceFile, toSource }, matched) => {
+    const startOf = (node: Node) => toSource(node.getStart(sourceFile));
+    const markers: MarkerTarget[] = [];
+    for (const [node, marker] of matched) {
+      const name =
+        (isFunctionDeclaration(node) || isFunctionExpression(node) || isMethodDeclaration(node)) &&
+        node.name !== undefined
+          ? startOf(node.name)
+          : undefined;
+      const open = isArrowFunction(node)
+        ? node.getChildren(sourceFile).find((child) => child.kind === SyntaxKind.OpenParenToken)
+        : undefined;
+      markers.push({
+        marker,
+        node: node.kind,
+        name,
+        parametersOpen: open === undefined ? undefined : toSource(open.end),
+        parameters: isArrowFunction(node)
+          ? node.parameters.map((parameter) => ({
+              start: startOf(parameter),
+              end: toSource(parameter.end),
+            }))
+          : [],
+      });
+    }
+    const voids: number[] = [];
+    const visit = (node: Node): void => {
+      if (isVoidExpression(node)) voids.push(startOf(node));
+      node.forEachChild(visit);
+    };
+    visit(sourceFile);
+    return { markers, voids: voids.sort((a, b) => a - b) };
+  });
+}
+
+/** Parses `source` with its markers and passes the markers that apply to nodes to `use`. */
+async function withMarkers<T>(
+  api: API,
+  source: string,
+  use: (parsed: Parsed, matched: Map<Node, Marker>) => T,
+): Promise<T> {
+  const parse = async (markers: readonly Marker[]) => {
     const prepared = prepare(source, markers);
     const retained = await api.createSourceFile("/ets/source.ts", prepared.text);
     const parsed = { sourceFile: retained.sourceFile, toSource: prepared.toSource };
     return { parsed, matched: matchMarkers(source, parsed, markers), retained };
   };
 
-  return async (source) => {
-    const candidates = findMarkerCandidates(source);
-    let result = await parse(candidates, source);
-    await using _first = result.retained;
+  const candidates = findMarkerCandidates(source);
+  let result = await parse(candidates);
+  await using _first = result.retained;
 
-    // Some candidates were ordinary code, such as an identifier named `effect`; restore them.
-    await using _second =
-      result.matched.size < candidates.length
-        ? (result = await parse([...result.matched.values()], source)).retained
-        : undefined;
+  // Some candidates were ordinary code, such as an identifier named `effect`; restore them.
+  await using _second =
+    result.matched.size < candidates.length
+      ? (result = await parse([...result.matched.values()])).retained
+      : undefined;
 
-    return translate(source, result.parsed, result.matched);
-  };
+  return use(result.parsed, result.matched);
 }
 
 interface Parsed {

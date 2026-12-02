@@ -19,7 +19,7 @@ describe("tsc --runExternalCode", () => {
       // a field of a declared error with the wrong type
       { file: "types.ets", line: 25, column: 32, code: "TS2322" },
       // `catch` of an error that cannot happen
-      { file: "types.ets", line: 29, column: 53, code: "TS2677" },
+      { file: "types.ets", line: 30, column: 27, code: "TS2677" },
     ]);
   });
 

@@ -4,15 +4,17 @@ set dotenv-load
 install:
     vp install
 
-# Format, lint and type-check the sources and the examples, and test the grammar.
+# Format, lint and type-check the sources and the examples, check formatting of .ets files, and test the grammar.
 check: install grammar-test
     vp check
+    node src/+fmt.ts --check
     vp exec tsc --runExternalCode -p examples/hello/tsconfig.json
     vp exec tsc --runExternalCode -p examples/todo/tsconfig.json
 
 # Format and fix lint issues.
 fix: install
     vp check --fix
+    node src/+fmt.ts
 
 # Run the tests.
 test: install

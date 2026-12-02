@@ -268,7 +268,7 @@ The translator never adds or removes line breaks before the end of the file, so 
 
 The TypeScript process that parses source is started on demand and stopped after a short idle period, so it does not keep a program alive.
 
-Status: implemented. Open: the package runs from TypeScript sources, which Node does not strip under `node_modules`; publishing needs a build step for the content mapper and the Vite plugin.
+Status: implemented. Open: the package runs from TypeScript sources, which Node does not strip under `node_modules`; publishing needs a build step for the content mapper, the Vite plugin and `ets-fmt`.
 
 ### 20. Editor support through the TypeScript language server
 
@@ -279,8 +279,33 @@ Editors get language features for `.ets` from the TypeScript 7.1 language server
 
 Rejected: an ETS-Lang language server, which would duplicate what the TypeScript server does with content mappers; and highlighting `.ets` with the TypeScript tree-sitter grammar, which turns a declaration such as `error X { ... }` into parse errors that spoil highlighting of the rest of the file.
 
-The TypeScript formatter is turned off for `.ets`: it formats the translated code, where the body of an effect function is nested one level deeper inside `Effect.gen`, so its indentation would be wrong. Open: a formatter for `.ets`.
+The TypeScript formatter is turned off for `.ets`: it formats the translated code, where the body of an effect function is nested one level deeper inside `Effect.gen`, so its indentation would be wrong. `.ets` files are formatted by `ets-fmt` instead; see decision 21.
 
 The server also registers every feature dynamically for mapped extensions (`**/*.ets`) when the client supports dynamic registration. The VS Code client would then use both the static and the dynamic registrations and show each hover twice, so it declares no dynamic registration for document features.
 
 Status: implemented, tested through the language server protocol and tried in Zed and VS Code: highlighting, hovers, go to definition into other `.ets` files and diagnostics work in both.
+
+### 21. Formatting with oxfmt
+
+`ets-fmt` formats `.ets` files with oxfmt, the formatter of Vite+, so that `.ets` and `.ts` files of a project share one style and one configuration: options come from `.oxfmtrc.json` or the `fmt` section of the Vite+ config.
+
+oxfmt has no plugins, and formats only languages it knows. `ets-fmt` therefore encodes ETS-Lang constructs as TypeScript that oxfmt lays out the same way, formats it, and decodes the result:
+
+| ETS-Lang                        | Encoded as                           |
+| ------------------------------- | ------------------------------------ |
+| `effect function f()`           | `function ɵ0ɵɵɵɵf()`                 |
+| `effect m()` in a class         | `ɵ0ɵɵɵɵm()`                          |
+| `effect (x) => ...`             | `(ɵ0ɵɵ, x) => ...`                   |
+| `effect { ... }`                | `((ɵ0) => { ... })`                  |
+| `x! catch (e: T) { ... }`       | `x!((ɵ0, e: T) => { ... })`          |
+| `error Name { ... }`            | `type ɵ0Name = { ... }`              |
+| `layer(S) Name(params) { ... }` | `function ɵ0ɵɵɵName(params) { ... }` |
+| `try x`                         | `void x`                             |
+
+An encoded identifier is a character that the source does not contain, followed by the index of the construct; padding makes it as wide as the original syntax, so lines wrap as they would with it. Arrow functions and blocks get an extra first parameter rather than a wrapping call, because oxfmt hugs an arrow function passed as the last argument but not a call. `void` expressions from `try` are told apart from real ones by their order, which formatting preserves. Constructs are found with the translator's parser, so formatting agrees with translation about what is ETS-Lang syntax. Marker arguments, such as `"span"` in `effect("span")`, are kept as written.
+
+Editors run `ets-fmt` on the document: the VS Code extension through the formatting request of its language client, and Zed as an external formatter set in project settings, because Zed extensions cannot set formatters.
+
+Rejected: Prettier with a plugin, which would format `.ets` files in another style and with another configuration than the rest of a Vite+ project; and formatting through the TypeScript language server, which formats the translated code.
+
+Status: implemented, tested and tried in Zed and VS Code.

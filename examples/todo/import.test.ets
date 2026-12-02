@@ -24,7 +24,11 @@ test("reads titles from a YAML list", async () => {
 
 test("turns an exception from the YAML parser into InvalidImport", async () => {
   const path = yamlFile("- [unclosed\n");
-  const error = await run(effect { return readTitles(path)! catch (e) { return e } });
+  const error = await run(effect {
+    return readTitles(path)! catch (e) {
+      return e;
+    };
+  });
   expect(error).toMatchObject({ _tag: "InvalidImport", path });
 });
 
@@ -41,5 +45,9 @@ test("try is lazy until unwrapped", async () => {
   let calls = 0;
   const counted = try (() => ++calls)();
   expect(calls).toBe(0);
-  expect(await run(effect { return [counted!, counted!]; })).toEqual([1, 2]);
+  expect(
+    await run(effect {
+      return [counted!, counted!];
+    }),
+  ).toEqual([1, 2]);
 });

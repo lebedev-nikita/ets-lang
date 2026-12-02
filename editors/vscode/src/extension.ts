@@ -1,14 +1,17 @@
 // VS Code support for ETS-Lang: `.ets` files are checked by the TypeScript
-// 7.1 language server of the workspace, which runs the ETS-Lang content mapper.
+// 7.1 language server of the workspace, which runs the ETS-Lang content mapper,
+// and formatted by `ets-fmt` of the workspace.
 import { existsSync } from "node:fs";
 import * as vscode from "vscode";
 import {
   LanguageClient,
   type LanguageClientOptions,
+  RevealOutputChannelOn,
   type ServerOptions,
   type StaticFeature,
   TransportKind,
 } from "vscode-languageclient/node";
+import { formatDocument } from "./format.ts";
 
 let client: LanguageClient | undefined;
 
@@ -37,6 +40,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (folder === undefined) return;
 
+  const output = vscode.window.createOutputChannel("ETS-Lang");
+  context.subscriptions.push(output);
+
   const configured = vscode.workspace.getConfiguration("ets").get<string>("typescriptPath");
   const tsc =
     configured !== undefined && configured !== ""
@@ -45,6 +51,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (!existsSync(tsc)) {
     void vscode.window.showWarningMessage(
       `ETS-Lang needs TypeScript 7.1 or later: ${tsc} was not found. Install typescript in the workspace or set ets.typescriptPath.`,
+    );
+    // Without the language server, ets-fmt still formats documents.
+    context.subscriptions.push(
+      vscode.languages.registerDocumentFormattingEditProvider(
+        { language: "ets" },
+        { provideDocumentFormattingEdits: (document) => formatDocument(document, folder, output) },
+      ),
     );
     return;
   }
@@ -61,9 +74,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Content mappers run only with `runExternalCode`, because they execute
     // code from the workspace. The extension runs only in trusted workspaces.
     initializationOptions: { runExternalCode: true },
+    // The TypeScript formatter would format the translated code: `.ets`
+    // documents are formatted by ets-fmt instead, and not by ranges.
+    middleware: {
+      provideDocumentFormattingEdits: (document) => formatDocument(document, folder, output),
+      provideDocumentRangeFormattingEdits: () => [],
+      provideOnTypeFormattingEdits: () => [],
+    },
   };
 
-  client = new LanguageClient("ets", "ETS-Lang (TypeScript)", serverOptions, clientOptions);
+  client = new LanguageClient("ets", "ETS-Lang (TypeScript)", serverOptions, {
+    ...clientOptions,
+    outputChannel: output,
+    // Requests for a `.ets` file outside any project fail with "no project
+    // found"; they are logged to the output channel instead of notifications.
+    revealOutputChannelOn: RevealOutputChannelOn.Never,
+  });
   client.registerFeature(staticCapabilitiesOnly);
   context.subscriptions.push(client);
   await client.start();
