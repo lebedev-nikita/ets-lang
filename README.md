@@ -53,6 +53,16 @@ export default defineConfig({ plugins: [ets()] });
 
 TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` only type-checks them.
 
+## Editors
+
+Type information, errors, go to definition and other language features come from the TypeScript 7.1 language server of the project, `tsc --lsp --stdio`, which runs the content mapper when the client passes `runExternalCode: true` in its initialization options. Highlighting comes from an ETS-Lang grammar for each editor.
+
+**Zed.** Run `just zed`, then `zed: install dev extension` and choose [`editors/zed`](editors/zed). The extension highlights `.ets` with the [tree-sitter-ets](editors/tree-sitter-ets) grammar and starts `node_modules/typescript/bin/tsc` of the project. Settings under `lsp.ets` override the server command (`binary`) and initialization options. Zed keeps a dev extension as a link to its directory, so install it from a checkout that stays in place.
+
+**VS Code.** Run `just vscode`, which packages the extension into `editors/vscode/dist/ets-lang.vsix`, then install it with `code --install-extension editors/vscode/dist/ets-lang.vsix`. The extension runs only in trusted workspaces, because the content mapper executes code from the workspace; `ets.typescriptPath` sets the `tsc` launcher.
+
+Formatting `.ets` is not supported yet: the TypeScript formatter sees the translated code, so the language server makes no formatting edits in `.ets` files.
+
 ## The language
 
 | Syntax                                                 | Meaning                                                | Status      |

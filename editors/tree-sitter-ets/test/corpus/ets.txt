@@ -1,0 +1,307 @@
+================================================================================
+Effect function
+================================================================================
+
+export effect function getUser(id: number) {
+  return Users!.find(id)!;
+}
+
+--------------------------------------------------------------------------------
+
+(program
+  (export_statement
+    (function_declaration
+      (generator_marker)
+      (identifier)
+      (formal_parameters
+        (required_parameter
+          (identifier)
+          (type_annotation
+            (predefined_type))))
+      (statement_block
+        (return_statement
+          (non_null_expression
+            (call_expression
+              (member_expression
+                (non_null_expression
+                  (identifier))
+                (property_identifier))
+              (arguments
+                (identifier)))))))))
+
+================================================================================
+Effect function with a span name
+================================================================================
+
+effect("users.get") function get(id) {}
+
+--------------------------------------------------------------------------------
+
+(program
+  (function_declaration
+    (generator_marker
+      (arguments
+        (string
+          (string_fragment))))
+    (identifier)
+    (formal_parameters
+      (required_parameter
+        (identifier)))
+    (statement_block)))
+
+================================================================================
+Effect arrow function and method
+================================================================================
+
+const greet = effect (id: number) => getUser(id)!;
+const store = { effect add(title) { return 1; } };
+class Runner { static effect run() {} }
+
+--------------------------------------------------------------------------------
+
+(program
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (arrow_function
+        (generator_marker)
+        (formal_parameters
+          (required_parameter
+            (identifier)
+            (type_annotation
+              (predefined_type))))
+        (non_null_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))))))
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (object
+        (method_definition
+          (generator_marker)
+          (property_identifier)
+          (formal_parameters
+            (required_parameter
+              (identifier)))
+          (statement_block
+            (return_statement
+              (number)))))))
+  (class_declaration
+    (type_identifier)
+    (class_body
+      (method_definition
+        (generator_marker)
+        (property_identifier)
+        (formal_parameters)
+        (statement_block)))))
+
+================================================================================
+Effect and gen blocks
+================================================================================
+
+const program = effect {
+  return 1;
+}.pipe(f);
+const name = gen(Option) { return a!; };
+
+--------------------------------------------------------------------------------
+
+(program
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (call_expression
+        (member_expression
+          (generator_block
+            (generator_marker)
+            (statement_block
+              (return_statement
+                (number))))
+          (property_identifier))
+        (arguments
+          (identifier)))))
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (generator_block
+        (generator_marker
+          (arguments
+            (identifier)))
+        (statement_block
+          (return_statement
+            (non_null_expression
+              (identifier))))))))
+
+================================================================================
+Try and catch expressions
+================================================================================
+
+const data = try parse(text)! catch (e: Bad) { return 0; };
+const lazy = try fetch(url);
+
+--------------------------------------------------------------------------------
+
+(program
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (catch_expression
+        (try_expression
+          (non_null_expression
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))))
+        (catch_clause
+          (identifier)
+          (type_annotation
+            (type_identifier))
+          (statement_block
+            (return_statement
+              (number)))))))
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (try_expression
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier)))))))
+
+================================================================================
+Error, service and layer declarations
+================================================================================
+
+export error NotFound { id: number }
+export service("my/Users") Users { find(id: number): Effect.Effect<User> }
+export layer(Users) UsersLive { return {}; }
+layer(Users) UsersFile(path: string) { return {}; }
+
+--------------------------------------------------------------------------------
+
+(program
+  (export_statement
+    (error_declaration
+      (type_identifier)
+      (object_type
+        (property_signature
+          (property_identifier)
+          (type_annotation
+            (predefined_type))))))
+  (export_statement
+    (service_declaration
+      (arguments
+        (string
+          (string_fragment)))
+      (type_identifier)
+      (object_type
+        (method_signature
+          (property_identifier)
+          (formal_parameters
+            (required_parameter
+              (identifier)
+              (type_annotation
+                (predefined_type))))
+          (type_annotation
+            (generic_type
+              (nested_type_identifier
+                (identifier)
+                (type_identifier))
+              (type_arguments
+                (type_identifier))))))))
+  (export_statement
+    (layer_declaration
+      (arguments
+        (identifier))
+      (identifier)
+      (statement_block
+        (return_statement
+          (object)))))
+  (layer_declaration
+    (arguments
+      (identifier))
+    (identifier)
+    (formal_parameters
+      (required_parameter
+        (identifier)
+        (type_annotation
+          (predefined_type))))
+    (statement_block
+      (return_statement
+        (object)))))
+
+================================================================================
+Keywords as identifiers
+================================================================================
+
+const effect = 1, error = new Error("x");
+effect(2);
+console.log(error.message, gen, layer);
+function service() {}
+class K { effect(x) { return x; } error() {} }
+try { a(); } catch (e) { b(); }
+
+--------------------------------------------------------------------------------
+
+(program
+  (lexical_declaration
+    (variable_declarator
+      (identifier)
+      (number))
+    (variable_declarator
+      (identifier)
+      (new_expression
+        (identifier)
+        (arguments
+          (string
+            (string_fragment))))))
+  (expression_statement
+    (call_expression
+      (identifier)
+      (arguments
+        (number))))
+  (expression_statement
+    (call_expression
+      (member_expression
+        (identifier)
+        (property_identifier))
+      (arguments
+        (member_expression
+          (identifier)
+          (property_identifier))
+        (identifier)
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (statement_block))
+  (class_declaration
+    (type_identifier)
+    (class_body
+      (method_definition
+        (property_identifier)
+        (formal_parameters
+          (required_parameter
+            (identifier)))
+        (statement_block
+          (return_statement
+            (identifier))))
+      (method_definition
+        (property_identifier)
+        (formal_parameters)
+        (statement_block))))
+  (try_statement
+    (statement_block
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments))))
+    (catch_clause
+      (identifier)
+      (statement_block
+        (expression_statement
+          (call_expression
+            (identifier)
+            (arguments)))))))

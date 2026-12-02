@@ -27,8 +27,12 @@ import type { API } from "typescript/async";
 import {
   type ContentMapperDiagnostic,
   MappedCodeBuilder,
+  SpanMapFeature,
   type TransformResult,
 } from "ts-content-mapper";
+
+/** Mapping features for source text that the formatter must not change. */
+const NOT_FORMATTED = SpanMapFeature.All & ~SpanMapFeature.Formatting;
 
 /** Names under which generated code imports modules of `effect`. */
 const EFFECT = "__ets_Effect";
@@ -1190,16 +1194,22 @@ function generate(
   const builder = new MappedCodeBuilder(source);
   let cursor = 0;
 
+  // Source text is not formatted through the generated code: the formatter
+  // would indent effect bodies one level deeper, inside `Effect.gen`.
+  const copySource = (start: number, end: number) => {
+    builder.appendVerbatim(start, end, NOT_FORMATTED);
+  };
+
   for (const { start, end, pieces } of sorted) {
-    if (start > cursor) builder.appendVerbatim(cursor, start);
+    if (start > cursor) copySource(cursor, start);
     for (const piece of pieces) {
       if (typeof piece === "string") builder.append(piece);
-      else if ("copy" in piece) builder.appendVerbatim(piece.copy.start, piece.copy.end);
+      else if ("copy" in piece) copySource(piece.copy.start, piece.copy.end);
       else builder.appendAtom(piece.atom, piece.to.start, piece.to.end);
     }
     cursor = Math.max(cursor, end);
   }
-  if (source.length > cursor) builder.appendVerbatim(cursor, source.length);
+  if (source.length > cursor) copySource(cursor, source.length);
   if (imports.length > 0) builder.append(`\nimport { ${imports.join(", ")} } from "effect";\n`);
   if (helpers !== "") builder.append(helpers);
 

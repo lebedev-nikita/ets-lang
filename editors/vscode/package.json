@@ -1,0 +1,70 @@
+{
+  "name": "ets-lang",
+  "displayName": "ETS-Lang",
+  "version": "0.0.1",
+  "private": true,
+  "description": "ETS-Lang: TypeScript with first-class syntax for Effect",
+  "categories": [
+    "Programming Languages"
+  ],
+  "license": "MIT",
+  "repository": "https://github.com/lebedev-nikita/ets-lang",
+  "publisher": "ets-lang",
+  "main": "./dist/extension.cjs",
+  "scripts": {},
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.95.0",
+    "@vscode/vsce": "4.1.1"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "ets",
+        "aliases": [
+          "ETS",
+          "ets"
+        ],
+        "extensions": [
+          ".ets"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ets",
+        "scopeName": "source.ets",
+        "path": "./syntaxes/ets.tmLanguage.json"
+      },
+      {
+        "scopeName": "ets.injection",
+        "path": "./syntaxes/ets.injection.tmLanguage.json",
+        "injectTo": [
+          "source.ets"
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "ETS-Lang",
+      "properties": {
+        "ets.typescriptPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the `tsc` launcher of TypeScript 7.1 or later. Defaults to node_modules/typescript/bin/tsc in the workspace."
+        }
+      }
+    }
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "The language server runs the ETS-Lang content mapper, which executes code from the workspace."
+    }
+  }
+}
