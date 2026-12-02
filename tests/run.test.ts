@@ -95,14 +95,10 @@ describe("running .tsp", () => {
   });
 });
 
-test("treats .tsp without enabled features as TypeScript under Bun", () => {
+test("runs .tsp without enabled features as TypeScript under Bun", () => {
   const dir = mkdtempSync(join(tmpdir(), "tsplus-"));
   try {
-    // Without the `effect` feature, `!` is a non-null assertion.
-    writeFileSync(
-      join(dir, "plain.tsp"),
-      "const name: string | undefined = 'Ada';\nconsole.log(name!);\n",
-    );
+    writeFileSync(join(dir, "plain.tsp"), "const name: string = 'Ada';\nconsole.log(name);\n");
     const result = run("bun", ["--preload", "./src/+bunPreload.ts", join(dir, "plain.tsp")]);
     expect(result.stderr).toBe("");
     expect(result.stdout).toBe("Ada\n");

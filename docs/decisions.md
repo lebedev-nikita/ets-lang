@@ -78,7 +78,7 @@ Status: implemented.
 
 ### 6. No non-null assertion
 
-With `effect` enabled, TypeScript's `x!` non-null assertion is removed: it is not type-safe, which conflicts with Effect's approach, and `!` means unwrap. Without `effect`, `x!` is the non-null assertion of TypeScript.
+TypeScript's `x!` non-null assertion is removed: it is not type-safe, which conflicts with Effect's approach, and with `effect` enabled `!` means unwrap. It is an error in every `.tsp` file, with or without `effect` (decision 24).
 
 Status: implemented.
 
@@ -344,7 +344,7 @@ Status: implemented.
 
 Each feature can be enabled with or without any other. To keep combinations working:
 
-- Two features never claim the same syntax. A new feature's syntax is invalid TypeScript, a contextual keyword in a position where TypeScript gives it no meaning (as `effect` before `function`), or TypeScript syntax that the feature takes over explicitly; such a takeover is part of the feature's decision, as decision 6 is for `effect`.
+- Two features never claim the same syntax. A new feature's syntax is invalid TypeScript, a contextual keyword in a position where TypeScript gives it no meaning (as `effect` before `function`), or TypeScript syntax that the feature takes over explicitly; such a takeover is part of the feature's decision, as decision 6 is for `effect`, and the syntax is reserved in every `.tsp` file (decision 24).
 - A feature's syntax works inside another feature's constructs, for example `defer` in an effect function, and the combination is specified in the later feature's decision.
 - Tests translate and type-check code with each feature alone and with the features combined.
 
@@ -352,18 +352,46 @@ The translator and the formatter apply only the enabled features. Editor grammar
 
 Status: accepted. With one feature, the translator applies `effect` or nothing; it becomes a pipeline of feature passes over one parse tree with the second feature.
 
+### 24. Syntax that features take over is reserved
+
+TypeScript syntax that a feature gives a new meaning is an error in every `.tsp` file, whether the feature is enabled or not. Otherwise enabling a feature would silently change what existing code means, and code would read differently from project to project. Reserved now:
+
+- the non-null assertion `x!`, which `effect` turns into unwrapping (decision 6);
+- the name `_`, which `_` lambdas use. A property named `_` after `.` stays allowed. Unused parameters get names such as `_index` instead.
+
+Syntax that is invalid TypeScript, such as `defer x` or `mut` before a parameter, needs no reservation.
+
+Status: implemented.
+
 ## Candidate features
 
 Proposals that need design before they become decisions.
 
 ### `defer`
 
-`defer cleanup()` or `defer { ... }` runs code when the enclosing block exits, normally or by an exception, as in Swift and Zig (Go runs it when the function returns). It can translate to `try`/`finally` or to `using` with a `DisposableStack`. In an effect function, `defer` with `!` inside would add an effectful finalizer, which runs on interruption too, since `Effect.gen` closes the generator. Open questions: block or function scope; how `defer` is told apart from a call of a function named `defer`, such as `defer (x)`; the order of several `defer`s (reverse, as elsewhere).
+```tsplus
+function abc() {
+  defer console.log("world");
+  defer {
+    console.log("hello");
+  }
+}
+```
+
+`defer` followed by a statement or a block runs it on exit, normally or by an exception; several `defer`s run in reverse order, so `abc` prints `hello`, then `world`. It can translate to `try`/`finally`. In an effect function, `defer` with `!` inside would add an effectful finalizer, which runs on interruption too, since `Effect.gen` closes the generator. `defer x` is invalid TypeScript, so it does not conflict with a variable named `defer`; `defer (x)` is a call. Open question: whether `defer` runs on exit from its block, as in Swift and Zig, or from its function, as in Go.
 
 ### `_` lambdas
 
-`users.find(_.id == id)` means `users.find((x) => x.id == id)`, as in Scala. The result is an ordinary arrow function, so TypeScript infers its parameter from context. Open questions: where the lambda ends (the nearest enclosing argument, or the nearest expression that is not a member access or an operator); whether several `_` are one parameter or several; conflicts with `_` as an identifier, such as lodash's `_` and `_` for unused parameters.
+`users.find(_.id == id)` means `users.find((x) => x.id == id)`, as in Scala. The result is an ordinary arrow function, so TypeScript infers its parameter from context. `_` is reserved in all `.tsp` files (decision 24), so it never means a variable. Open questions: where the lambda ends (the nearest enclosing argument, or the nearest expression that is not a member access or an operator), and whether several `_` are one parameter or several.
 
-### Parameters that cannot be reassigned
+### Immutable parameters
 
-Function parameters cannot be reassigned unless marked `mut`, as variables in Rust and arguments in V: `function f(mut count: number) { ... }`. `mut` before a parameter is invalid TypeScript, so it conflicts with nothing. Reassigning a parameter without `mut` is a language error, which the translator detects syntactically. Open questions: whether the rule is about the binding only, as `const`, or also makes the value read-only (`Readonly<T>`), which would make passing such values to APIs that expect mutable types fail.
+Parameters are immutable unless marked `mut`, as in Rust and V: a parameter without `mut` cannot be reassigned, and its value is deeply read-only, so neither `user.name = ...` nor `user.address.city = ...` compiles. Reassignment is a language error that the translator finds syntactically; read-only values come from a deeply read-only type around the parameter's declared type. `mut` before a parameter is invalid TypeScript, so it conflicts with nothing:
+
+```tsplus
+function rename(mut user: User, name: string) {
+  user.name = name;
+}
+```
+
+Open questions: parameters without a type annotation, whose type TypeScript infers from context and the translator cannot wrap; how deeply read-only types treat classes, `Map`, `Set` and functions; and whether passing a read-only value where a mutable one is expected, which TypeScript allows for nested properties, should be an error.

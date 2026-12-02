@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { API } from "typescript/async";
 import { afterAll, describe, expect, test } from "vite-plus/test";
-import { loadFeatures, OptionError, parseOptions } from "../src/features.ts";
-import { createTransformer } from "../src/transform.ts";
+import { type Feature, loadFeatures, OptionError, parseOptions } from "../src/features.ts";
+import { createTransformer, ReservedSyntax } from "../src/transform.ts";
 
 const api = new API();
 afterAll(() => api.close());
@@ -40,9 +40,34 @@ describe("features", () => {
   });
 
   test("leave source without enabled features unchanged", async () => {
-    const source = "effect function f() {\n  return g()!;\n}\n";
+    const source = "export const double = (n: number) => n * 2;\n";
     const { text, diagnostics = [] } = await createTransformer(api)(source, new Set());
     expect(text).toBe(source);
     expect(diagnostics).toEqual([]);
+  });
+});
+
+describe("reserved syntax", () => {
+  const codes = async (source: string, features: ReadonlySet<Feature> = new Set()) =>
+    ((await createTransformer(api)(source, features)).diagnostics ?? []).map(({ code, start }) => ({
+      code,
+      start,
+    }));
+
+  test("forbids the non-null assertion without the effect feature", async () => {
+    const source = "declare const name: string | undefined;\nname!.length;\n";
+    expect(await codes(source)).toEqual([
+      { code: ReservedSyntax.NonNullAssertion.code, start: source.indexOf("!") },
+    ]);
+  });
+
+  test("forbids `_` as a name with and without features", async () => {
+    const source = "const _ = 1;\n[1].map((_, i) => i);\nconst ok = { a: 1 }.a + x._;\n";
+    const expected = [
+      { code: ReservedSyntax.Underscore.code, start: source.indexOf("_") },
+      { code: ReservedSyntax.Underscore.code, start: source.indexOf("(_") + 1 },
+    ];
+    expect(await codes(source)).toEqual(expected);
+    expect(await codes(source, new Set(["effect"]))).toEqual(expected);
   });
 });

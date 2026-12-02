@@ -106,7 +106,7 @@ This repository's [`.zed/settings.json`](.zed/settings.json) runs `src/+fmt.ts` 
 | -------- | ------------------------- | ----------- |
 | `effect` | first-class Effect syntax | implemented |
 
-Features are independent: each can be enabled without the others, and no two features claim the same syntax. Candidates for the next features are `defer`, `_` lambdas such as `users.find(_.id == id)`, and parameters that cannot be reassigned by default; see [design decisions](docs/decisions.md#candidate-features).
+Features are independent: each can be enabled without the others, and no two features claim the same syntax. TS Plus reserves the TypeScript syntax that features give a new meaning, so enabling a feature never changes what existing code means: the non-null assertion `x!` and the name `_` are errors in every `.tsp` file. Candidates for the next features are `defer`, `_` lambdas such as `users.find(_.id == id)`, and parameters that cannot be reassigned by default; see [design decisions](docs/decisions.md#candidate-features).
 
 ### `effect`
 
@@ -123,7 +123,7 @@ Features are independent: each can be enabled without the others, and no two fea
 | `service X { ... }`, `service("key") X { ... }`        | declare a service                                      | implemented |
 | `layer(S) X { ... }`, `layer(S) X(params) { ... }`     | declare a service implementation                       | implemented |
 
-With `effect` enabled, TypeScript's non-null assertion is not available, because `!` unwraps effects, and enums are not part of the language.
+Enums are not part of the language with `effect` enabled.
 
 Each construct translates to ordinary Effect code. The example at the top becomes:
 
