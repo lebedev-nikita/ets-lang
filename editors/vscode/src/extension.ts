@@ -12,6 +12,7 @@ import {
   TransportKind,
 } from "vscode-languageclient/node";
 import { formatDocument } from "./format.ts";
+import { findEtsLang, inferredProjectContributions } from "./package.ts";
 
 let client: LanguageClient | undefined;
 
@@ -93,6 +94,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   client.registerFeature(staticCapabilitiesOnly);
   context.subscriptions.push(client);
   await client.start();
+
+  // The content mappers of a tsconfig run only for the files of its project.
+  // Other `.ets` files belong to inferred projects, which use the content
+  // mappers that the client registers.
+  const etsLang = findEtsLang(folder.uri.fsPath);
+  const contributions = etsLang === undefined ? undefined : inferredProjectContributions(etsLang);
+  if (contributions !== undefined) {
+    await client
+      .sendRequest("custom/setContentMapperContributions", contributions)
+      .catch((error: unknown) => {
+        output.appendLine(
+          `Could not register the content mapper for inferred projects: ${String(error)}`,
+        );
+      });
+  }
 }
 
 export async function deactivate(): Promise<void> {

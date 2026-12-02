@@ -283,6 +283,8 @@ The TypeScript formatter is turned off for `.ets`: it formats the translated cod
 
 The server also registers every feature dynamically for mapped extensions (`**/*.ets`) when the client supports dynamic registration. The VS Code client would then use both the static and the dynamic registrations and show each hover twice, so it declares no dynamic registration for document features.
 
+A content mapper in a tsconfig applies only to the files of its project. Files outside any tsconfig belong to inferred projects, which use the content mappers that the client registers with `custom/setContentMapperContributions`; without it, such files get no hovers or diagnostics at all. The VS Code extension sends the request with the manifest of the workspace's ets-lang package. Zed extensions cannot send requests, so the Zed extension starts `ets-lsp`, a command of the package that runs `tsc --lsp --stdio`, forwards messages in both directions and sends the request after the client's `initialized` notification. Other editors can start `ets-lsp` the same way.
+
 Status: implemented, tested through the language server protocol and tried in Zed and VS Code: highlighting, hovers, go to definition into other `.ets` files and diagnostics work in both.
 
 ### 21. Formatting with oxfmt

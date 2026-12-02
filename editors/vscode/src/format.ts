@@ -1,9 +1,8 @@
 // Formats `.ets` documents with `ets-fmt` of the workspace's ets-lang package.
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import * as vscode from "vscode";
+import { findEtsLang } from "./package.ts";
 
 /** Formats a `.ets` document with `ets-fmt`; problems go to `output`. */
 export async function formatDocument(
@@ -40,15 +39,11 @@ export async function formatDocument(
 function formatterScript(root: string): string | undefined {
   const configured = vscode.workspace.getConfiguration("ets").get<string>("formatterPath");
   if (configured !== undefined && configured !== "") return configured;
-  try {
-    // Resolution from the workspace also finds the package when the workspace is the package.
-    const manifest = createRequire(join(root, "package.json")).resolve("ets-lang/package.json");
-    const { bin } = JSON.parse(readFileSync(manifest, "utf8")) as { bin?: Record<string, string> };
-    const script = bin?.["ets-fmt"];
-    return script === undefined ? undefined : join(dirname(manifest), script);
-  } catch {
-    return undefined;
-  }
+  const etsLang = findEtsLang(root);
+  const script = etsLang?.manifest.bin?.["ets-fmt"];
+  return etsLang === undefined || script === undefined
+    ? undefined
+    : join(etsLang.directory, script);
 }
 
 function run(command: string, args: readonly string[], cwd: string, input: string) {
