@@ -1,10 +1,15 @@
 import { API } from "typescript/async";
 import { afterAll, describe, expect, test } from "vite-plus/test";
-import { createTransformer, LanguageError } from "../src/transform.ts";
+import { LanguageError } from "../src/effect.ts";
+import type { Feature } from "../src/features.ts";
+import { createTransformer } from "../src/transform.ts";
 
 const api = new API();
 afterAll(() => api.close());
-const transform = createTransformer(api);
+const translate = createTransformer(api);
+/** Translates with the `effect` feature, which these tests cover. */
+const transform = (source: string, features: ReadonlySet<Feature> = new Set(["effect"])) =>
+  translate(source, features);
 
 const IMPORT = '\nimport { Effect as __tsp_Effect } from "effect";\n';
 

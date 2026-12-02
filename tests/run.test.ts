@@ -23,6 +23,14 @@ describe("running .tsp", () => {
   test("reports language errors under Bun", () => {
     const dir = mkdtempSync(join(tmpdir(), "tsplus-"));
     try {
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify({
+          contentMappers: [
+            { package: "tsplus", extensions: [".tsp"], options: { features: ["effect"] } },
+          ],
+        }),
+      );
       writeFileSync(join(dir, "bad.tsp"), "function f() {\n  return g()!;\n}\n");
       const result = run("bun", ["--preload", "./src/+bunPreload.ts", join(dir, "bad.tsp")]);
       expect(result.status).not.toBe(0);
@@ -85,4 +93,20 @@ describe("running .tsp", () => {
       rmSync(dir, { recursive: true });
     }
   });
+});
+
+test("treats .tsp without enabled features as TypeScript under Bun", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tsplus-"));
+  try {
+    // Without the `effect` feature, `!` is a non-null assertion.
+    writeFileSync(
+      join(dir, "plain.tsp"),
+      "const name: string | undefined = 'Ada';\nconsole.log(name!);\n",
+    );
+    const result = run("bun", ["--preload", "./src/+bunPreload.ts", join(dir, "plain.tsp")]);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toBe("Ada\n");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });

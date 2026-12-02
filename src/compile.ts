@@ -7,6 +7,7 @@ import {
 } from "@jridgewell/gen-mapping";
 import { type ContentMapperDiagnostic, SpanMapKind } from "ts-content-mapper";
 import { API } from "typescript/async";
+import { loadFeatures } from "./features.ts";
 import { createTransformer, type Transformer } from "./transform.ts";
 
 export interface CompileResult {
@@ -28,6 +29,7 @@ export interface Compiler {
 
 /**
  * Creates a compiler from `.tsp` to TypeScript for build tools and runtimes.
+ * Features come from the nearest tsconfig.json of each file.
  *
  * The TypeScript process that parses source is started on demand and stopped
  * after `idleMs` without compilations, so it does not keep a program alive.
@@ -52,7 +54,8 @@ export function createCompiler({ idleMs = 100 }: { idleMs?: number } = {}): Comp
         const api = new API();
         current = { api, transform: createTransformer(api) };
       }
-      const { text, mappings = [], diagnostics = [] } = await current.transform(source);
+      const features = await loadFeatures(current.api, fileName);
+      const { text, mappings = [], diagnostics = [] } = await current.transform(source, features);
       return { code: text, map: sourceMap(fileName, source, text, mappings), diagnostics };
     } finally {
       active--;

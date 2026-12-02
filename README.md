@@ -1,6 +1,8 @@
 # TS Plus
 
-A TypeScript dialect with first-class syntax for [Effect](https://effect.website). Source files use the `.tsp` extension and compile to TypeScript that uses Effect 4.
+TypeScript with optional syntax features. Source files use the `.tsp` extension and compile to TypeScript; a project enables each feature separately in `tsconfig.json`, and a `.tsp` file without enabled features is plain TypeScript.
+
+The first feature, `effect`, gives first-class syntax for [Effect](https://effect.website) 4:
 
 ```tsplus
 effect function getUser(userId: number) {
@@ -12,18 +14,20 @@ effect function getUser(userId: number) {
 // (userId: number) => Effect<User, UserNotFound, Database>
 ```
 
-Status: early prototype. Effect functions and blocks, `!`, `throw`, `try`, `catch`, and `error`, `service` and `layer` declarations type-check with `tsc` and run with Bun and Vite. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
+Status: early prototype, with one feature. Effect functions and blocks, `!`, `throw`, `try`, `catch`, and `error`, `service` and `layer` declarations type-check with `tsc` and run with Bun and Vite. See [design decisions](docs/decisions.md) for the full language and the reasons behind it.
 
 ## Quick start
 
 TS Plus is not published yet; the paths below refer to this checkout. [`examples/hello`](examples/hello) is a minimal project, and [`examples/todo`](examples/todo) is a command-line todo manager with services, layers, typed errors, Schema and tests.
 
-**Type checking.** TS Plus is a [TypeScript 7.1 content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/). Install `typescript@7.1.0-beta` and `effect`, and register the mapper in `tsconfig.json` by package name or by a path to this checkout:
+**Type checking.** TS Plus is a [TypeScript 7.1 content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/). Install `typescript@7.1.0-beta` and `effect`, and register the mapper in `tsconfig.json` by package name or by a path to this checkout. Its `features` option lists the enabled features:
 
 ```json
 {
   "compilerOptions": { "allowImportingTsExtensions": true },
-  "contentMappers": [{ "package": "tsplus", "extensions": [".tsp"] }],
+  "contentMappers": [
+    { "package": "tsplus", "extensions": [".tsp"], "options": { "features": ["effect"] } }
+  ],
   "include": ["src/**/*.tsp"]
 }
 ```
@@ -51,13 +55,13 @@ import { tsplus } from "tsplus/vite";
 export default defineConfig({ plugins: [tsplus()] });
 ```
 
-TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` only type-checks them.
+TypeScript itself does not emit JavaScript for content-mapped files, so `tsc` only type-checks them. The Bun and Vite plugins and `tsplus-fmt` take the features of a file from the nearest `tsconfig.json` with a `.tsp` entry in `contentMappers`; they do not follow `extends`.
 
 ## Editors
 
-Type information, errors, go to definition and other language features come from the TypeScript 7.1 language server of the project, `tsc --lsp --stdio`, which runs the content mapper when the client passes `runExternalCode: true` in its initialization options. Highlighting comes from an TS Plus grammar for each editor.
+Type information, errors, go to definition and other language features come from the TypeScript 7.1 language server of the project, `tsc --lsp --stdio`, which runs the content mapper when the client passes `runExternalCode: true` in its initialization options. Highlighting comes from a TS Plus grammar for each editor.
 
-TypeScript runs the content mappers of a tsconfig only for the files of its project. For `.tsp` files outside any tsconfig, the client registers the content mapper with the `custom/setContentMapperContributions` request. Clients that cannot send it can start `tsplus-lsp` instead of `tsc --lsp --stdio`: it runs the server of the project's TypeScript and registers the content mapper itself.
+TypeScript runs the content mappers of a tsconfig only for the files of its project. `.tsp` files outside any tsconfig have no enabled features, so they are plain TypeScript. For them, the client registers the content mapper with the `custom/setContentMapperContributions` request. Clients that cannot send it can start `tsplus-lsp` instead of `tsc --lsp --stdio`: it runs the server of the project's TypeScript and registers the content mapper itself.
 
 **Zed.** Run `just zed`, then `zed: install dev extension` and choose [`editors/zed`](editors/zed). The extension highlights `.tsp` with the [tree-sitter-tsplus](editors/tree-sitter-tsplus) grammar and starts the server through `tsplus-lsp` of the project's tsplus package, with `node` from `PATH`. Settings under `lsp.tsp` override the server command (`binary`) and initialization options. Zed keeps a dev extension as a link to its directory, so install it from a checkout that stays in place.
 
@@ -96,7 +100,15 @@ Options come from the nearest `.oxfmtrc.json` or from the `fmt` section of the V
 
 This repository's [`.zed/settings.json`](.zed/settings.json) runs `src/+fmt.ts` instead.
 
-## The language
+## Features
+
+| Feature  | Syntax                    | Status      |
+| -------- | ------------------------- | ----------- |
+| `effect` | first-class Effect syntax | implemented |
+
+Features are independent: each can be enabled without the others, and no two features claim the same syntax. Candidates for the next features are `defer`, `_` lambdas such as `users.find(_.id == id)`, and parameters that cannot be reassigned by default; see [design decisions](docs/decisions.md#candidate-features).
+
+### `effect`
 
 | Syntax                                                 | Meaning                                                | Status      |
 | ------------------------------------------------------ | ------------------------------------------------------ | ----------- |
@@ -111,7 +123,7 @@ This repository's [`.zed/settings.json`](.zed/settings.json) runs `src/+fmt.ts` 
 | `service X { ... }`, `service("key") X { ... }`        | declare a service                                      | implemented |
 | `layer(S) X { ... }`, `layer(S) X(params) { ... }`     | declare a service implementation                       | implemented |
 
-TypeScript's non-null assertion and enums are not part of the language.
+With `effect` enabled, TypeScript's non-null assertion is not available, because `!` unwraps effects, and enums are not part of the language.
 
 Each construct translates to ordinary Effect code. The example at the top becomes:
 
@@ -128,7 +140,7 @@ function getUser(userId: number) {
 
 ## How it works
 
-[`src/transform.ts`](src/transform.ts) translates an `.tsp` file to TypeScript with span mappings and reports language errors. The translation is purely syntactic and keeps line numbers.
+[`src/transform.ts`](src/transform.ts) translates a `.tsp` file to TypeScript with the enabled [features](src/features.ts), with span mappings and language errors; [`src/effect.ts`](src/effect.ts) translates the `effect` feature. The translation is purely syntactic and keeps line numbers.
 
 - For type checking, TypeScript starts [`src/+contentMapper.ts`](src/+contentMapper.ts) as a separate process, checks the translated code and maps its errors back to the `.tsp` source.
 - For running, [`src/compile.ts`](src/compile.ts) adds a source map, and the [Bun](src/bun.ts) and [Vite](src/vite.ts) plugins hand the TypeScript to the runtime or bundler.

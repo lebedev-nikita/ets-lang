@@ -122,7 +122,7 @@ test("reports language errors as diagnostics", async () => {
   }
 });
 
-test("tsplus-lsp shows types in .tsp files outside any tsconfig", async () => {
+test("tsplus-lsp shows types in .tsp files outside any tsconfig, as plain TypeScript", async () => {
   const folder = join(root, "tests", "fixtures", "inferred");
   const connection = await startServer(folder, "tsplus-lsp");
   try {
@@ -131,9 +131,7 @@ test("tsplus-lsp shows types in .tsp files outside any tsconfig", async () => {
       "textDocument/hover",
       at("const value", "const ".length),
     );
-    expect(hover?.contents.value).toContain(
-      "const value: __tsp_Effect.Effect<number, never, never>",
-    );
+    expect(hover?.contents.value).toContain("const value: number[]");
   } finally {
     await connection.sendRequest("shutdown");
     await connection.sendNotification("exit");

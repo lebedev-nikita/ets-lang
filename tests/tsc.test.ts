@@ -23,6 +23,13 @@ describe("tsc --runExternalCode", () => {
     ]);
   });
 
+  test("reports unknown features in tsconfig.json", () => {
+    // `"features": ["effect", "pipes"]`; `effect` still applies.
+    expect(checkFixture("options")).toEqual([
+      { file: "tsconfig.json", line: 14, column: 43, code: "tsplus9003" },
+    ]);
+  });
+
   test("reports language errors from the content mapper", () => {
     expect(checkFixture("invalid")).toEqual([
       // `!` in an ordinary function

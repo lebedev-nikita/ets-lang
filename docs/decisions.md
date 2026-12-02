@@ -4,11 +4,15 @@ Accepted decisions about TS Plus, with the reasons behind them. Status shows whe
 
 ## Language
 
-### 1. A separate language on top of TypeScript
+### 1. TypeScript with optional syntax features
 
-TS Plus is its own language with the `.tsp` extension. It compiles to TypeScript that uses Effect, but `.tsp` does not have to stay compatible with TypeScript: unsafe TypeScript features can be removed and new syntax can reuse TypeScript tokens.
+TS Plus is TypeScript extended with syntax features, which a project enables one by one (decision 22). Source files use the `.tsp` extension and compile to TypeScript; a `.tsp` file without enabled features is plain TypeScript. A feature does not have to stay compatible with TypeScript: while it is enabled, it can remove unsafe TypeScript features and give TypeScript tokens a new meaning, as `effect` does with `!`.
+
+The language started as ETS-Lang, a language for Effect only; Effect syntax is now its first feature, `effect`, described by decisions 2 to 13.
 
 Status: implemented.
+
+## The `effect` feature
 
 ### 2. Effect 4 is the target
 
@@ -74,7 +78,7 @@ Status: implemented.
 
 ### 6. No non-null assertion
 
-TypeScript's `x!` non-null assertion is removed: it is not type-safe, which conflicts with Effect's approach, and `!` now means unwrap.
+With `effect` enabled, TypeScript's `x!` non-null assertion is removed: it is not type-safe, which conflicts with Effect's approach, and `!` means unwrap. Without `effect`, `x!` is the non-null assertion of TypeScript.
 
 Status: implemented.
 
@@ -218,12 +222,16 @@ Rejected: a keyword for each parameter, such as `provides` and `key`; decorators
 
 Status: implemented.
 
+## Implementation
+
 ### 14. TS Plus is a TypeScript 7.1 content mapper
 
-The package is a [content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/): TypeScript starts it as a separate process, sends it the text of each `.tsp` file and receives TypeScript code with span mappings and diagnostics. TypeScript itself checks the code and maps errors back to the `.tsp` source. A project enables it in `tsconfig.json`:
+The package is a [content mapper](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1-beta/): TypeScript starts it as a separate process, sends it the text of each `.tsp` file and receives TypeScript code with span mappings and diagnostics. TypeScript itself checks the code and maps errors back to the `.tsp` source. A project enables it in `tsconfig.json`, with the features it uses (decision 22):
 
 ```json
-"contentMappers": [{ "package": "tsplus", "extensions": [".tsp"] }]
+"contentMappers": [
+  { "package": "tsplus", "extensions": [".tsp"], "options": { "features": ["effect"] } }
+]
 ```
 
 and runs `tsc --runExternalCode`.
@@ -311,3 +319,51 @@ Editors run `tsplus-fmt` on the document: the VS Code extension through the form
 Rejected: Prettier with a plugin, which would format `.tsp` files in another style and with another configuration than the rest of a Vite+ project; and formatting through the TypeScript language server, which formats the translated code.
 
 Status: implemented, tested and tried in Zed and VS Code.
+
+## Features
+
+### 22. Features are enabled in tsconfig.json
+
+A project lists its features in the options of the TS Plus entry in `contentMappers`:
+
+```json
+"contentMappers": [
+  { "package": "tsplus", "extensions": [".tsp"], "options": { "features": ["effect"] } }
+]
+```
+
+TypeScript passes these options to the content mapper for each project, and reports problems with them, such as an unknown feature, at their position in `tsconfig.json`. Nothing is enabled by default, so the meaning of a file follows from its project's configuration, and adding a feature to the language never changes existing code. `.tsp` files outside any tsconfig have no enabled features.
+
+Tools that run outside TypeScript, the Bun and Vite plugins and `tsplus-fmt`, read the same options from the nearest `tsconfig.json` whose `contentMappers` handle `.tsp`. They do not follow `extends`.
+
+Rejected: a separate configuration file, which would split a project's settings in two and which TypeScript would not validate; enabling all features by default, under which a new feature could break code where its keyword is an ordinary identifier.
+
+Status: implemented.
+
+### 23. Features are independent and do not conflict
+
+Each feature can be enabled with or without any other. To keep combinations working:
+
+- Two features never claim the same syntax. A new feature's syntax is invalid TypeScript, a contextual keyword in a position where TypeScript gives it no meaning (as `effect` before `function`), or TypeScript syntax that the feature takes over explicitly; such a takeover is part of the feature's decision, as decision 6 is for `effect`.
+- A feature's syntax works inside another feature's constructs, for example `defer` in an effect function, and the combination is specified in the later feature's decision.
+- Tests translate and type-check code with each feature alone and with the features combined.
+
+The translator and the formatter apply only the enabled features. Editor grammars cannot read tsconfig, so they highlight the syntax of every feature; keywords stay contextual, so code where they are ordinary identifiers is highlighted as TypeScript.
+
+Status: accepted. With one feature, the translator applies `effect` or nothing; it becomes a pipeline of feature passes over one parse tree with the second feature.
+
+## Candidate features
+
+Proposals that need design before they become decisions.
+
+### `defer`
+
+`defer cleanup()` or `defer { ... }` runs code when the enclosing block exits, normally or by an exception, as in Swift and Zig (Go runs it when the function returns). It can translate to `try`/`finally` or to `using` with a `DisposableStack`. In an effect function, `defer` with `!` inside would add an effectful finalizer, which runs on interruption too, since `Effect.gen` closes the generator. Open questions: block or function scope; how `defer` is told apart from a call of a function named `defer`, such as `defer (x)`; the order of several `defer`s (reverse, as elsewhere).
+
+### `_` lambdas
+
+`users.find(_.id == id)` means `users.find((x) => x.id == id)`, as in Scala. The result is an ordinary arrow function, so TypeScript infers its parameter from context. Open questions: where the lambda ends (the nearest enclosing argument, or the nearest expression that is not a member access or an operator); whether several `_` are one parameter or several; conflicts with `_` as an identifier, such as lodash's `_` and `_` for unused parameters.
+
+### Parameters that cannot be reassigned
+
+Function parameters cannot be reassigned unless marked `mut`, as variables in Rust and arguments in V: `function f(mut count: number) { ... }`. `mut` before a parameter is invalid TypeScript, so it conflicts with nothing. Reassigning a parameter without `mut` is a language error, which the translator detects syntactically. Open questions: whether the rule is about the binding only, as `const`, or also makes the value read-only (`Readonly<T>`), which would make passing such values to APIs that expect mutable types fail.

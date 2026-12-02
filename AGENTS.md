@@ -1,8 +1,9 @@
 # Agent notes
 
-TS Plus translates `.tsp` files to TypeScript that uses Effect. Language design decisions live in [`docs/decisions.md`](docs/decisions.md); check proposed syntax against them.
+TS Plus translates `.tsp` files to TypeScript. Language design decisions live in [`docs/decisions.md`](docs/decisions.md); check proposed syntax against them.
 
-- The package is a TypeScript 7.1 content mapper: `src/+contentMapper.ts` is the process that TypeScript starts, and `src/transform.ts` is the translator.
+- TS Plus is TypeScript with optional syntax features that a project enables in the options of its `contentMappers` entry; `src/features.ts` lists them. Without enabled features, `.tsp` is plain TypeScript. Features must stay independent and must not claim the same syntax.
+- The package is a TypeScript 7.1 content mapper: `src/+contentMapper.ts` is the process that TypeScript starts, `src/transform.ts` is the translator, and `src/effect.ts` translates the `effect` feature.
 - The translator must stay syntactic: no type checker access. Where meaning depends on types, generate calls whose overloads let TypeScript infer the result.
 - Parse with the asynchronous TypeScript API (`typescript/async`): the synchronous one does not work under Bun. `src/compile.ts` and the Bun and Vite plugins build on the translator for running `.tsp` files.
 - `src/+lsp.ts` is `tsplus-lsp`: it runs the TypeScript language server and registers the content mapper for `.tsp` files outside any tsconfig.

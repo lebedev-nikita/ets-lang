@@ -6,7 +6,9 @@ import { afterAll, describe, expect, test } from "vite-plus/test";
 import { createFormatter } from "../src/format.ts";
 
 const api = new API();
-const format = createFormatter(api);
+const formatWith = createFormatter(api);
+/** Formats with the `effect` feature, which these tests cover. */
+const format = (source: string, options = {}) => formatWith(source, new Set(["effect"]), options);
 afterAll(() => api.close());
 
 /** Formats lines of source and returns the lines of the result. */
@@ -188,7 +190,7 @@ describe("formatter", () => {
     const root = join(import.meta.dirname, "..");
     const result = spawnSync(
       process.execPath,
-      ["src/+fmt.ts", "--stdin-filepath", "examples/new.tsp"],
+      ["src/+fmt.ts", "--stdin-filepath", "examples/todo/new.tsp"],
       { cwd: root, input: "effect function f(){return 1}", encoding: "utf8" },
     );
     expect(result.stderr).toBe("");

@@ -6,6 +6,7 @@
 //   tsplus-fmt --stdin-filepath <path>    formats standard input as the file at `path` and
 //                                      prints the result, for editors.
 //
+// Features come from the nearest tsconfig.json, as for the compiler.
 // Options come from the nearest `.oxfmtrc.json`, or from the `fmt` section of the
 // nearest Vite+ config, as for `vp fmt`.
 import { spawnSync } from "node:child_process";
@@ -15,6 +16,7 @@ import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { API } from "typescript/async";
+import { loadFeatures } from "./features.ts";
 import { createFormatter, type FormatConfig } from "./format.ts";
 
 const VITE_CONFIGS = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"];
@@ -39,7 +41,12 @@ try {
 
 async function formatStdin(path: string): Promise<number> {
   const source = await text(process.stdin);
-  const result = await format(source, await loadOptions(dirname(resolve(path))));
+  const file = resolve(path);
+  const result = await format(
+    source,
+    await loadFeatures(api, file),
+    await loadOptions(dirname(file)),
+  );
   for (const error of result.errors) console.error(`${path}: ${error}`);
   process.stdout.write(result.code);
   return result.errors.length > 0 ? 1 : 0;
@@ -50,7 +57,7 @@ async function formatFiles(paths: readonly string[], check: boolean): Promise<nu
   let failed = false;
   for (const file of paths.flatMap((path) => findTsPlusFiles(path))) {
     const source = readFileSync(file, "utf8");
-    const result = await format(source, options);
+    const result = await format(source, await loadFeatures(api, resolve(file)), options);
     for (const error of result.errors) console.error(`${file}: ${error}`);
     if (result.errors.length > 0) failed = true;
     else if (result.code !== source) {

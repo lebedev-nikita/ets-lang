@@ -29,7 +29,8 @@ import {
   isVoidExpression,
 } from "typescript/ast/is";
 import type { API } from "typescript/async";
-import { type Constructs, findConstructs, type Range } from "./transform.ts";
+import { type Constructs, findConstructs, type Range } from "./effect.ts";
+import type { Features } from "./features.ts";
 
 export type { FormatConfig };
 
@@ -40,8 +41,12 @@ export interface FormatResult {
   readonly errors: readonly string[];
 }
 
-/** Formats `.tsp` source; see {@link createFormatter}. */
-export type Formatter = (source: string, options?: FormatConfig) => Promise<FormatResult>;
+/** Formats `.tsp` source with the enabled features; see {@link createFormatter}. */
+export type Formatter = (
+  source: string,
+  features: Features,
+  options?: FormatConfig,
+) => Promise<FormatResult>;
 
 /** How an encoded construct is restored. */
 type Entry =
@@ -60,10 +65,17 @@ const PREFIXES = ["ɵ", "ʘ", "ǂ"];
 
 /**
  * Creates a formatter for `.tsp` source that formats with oxfmt, so `.tsp`
- * files get the same style as TypeScript files. `api` parses source text.
+ * files get the same style as TypeScript files. Source without enabled
+ * features is formatted as TypeScript. `api` parses source text.
  */
 export function createFormatter(api: API): Formatter {
-  return async (source, options = {}) => {
+  return async (source, features, options = {}) => {
+    if (!features.has("effect")) {
+      const formatted = await oxfmt("source.ts", source, options);
+      return formatted.errors.length > 0
+        ? { code: source, errors: formatted.errors.map((error) => error.message) }
+        : { code: formatted.code, errors: [] };
+    }
     const prefix = PREFIXES.find((candidate) => !source.includes(candidate));
     if (prefix === undefined) {
       return { code: source, errors: [`The source contains all of ${PREFIXES.join(" ")}`] };
