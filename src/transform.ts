@@ -35,13 +35,13 @@ import {
 const NOT_FORMATTED = SpanMapFeature.All & ~SpanMapFeature.Formatting;
 
 /** Names under which generated code imports modules of `effect`. */
-const EFFECT = "__ets_Effect";
-const DATA = "__ets_Data";
-const CONTEXT = "__ets_Context";
-const LAYER = "__ets_Layer";
-const CAUSE = "__ets_Cause";
-const PREDICATE = "__ets_Predicate";
-const TRY = "__ets_try";
+const EFFECT = "__tsp_Effect";
+const DATA = "__tsp_Data";
+const CONTEXT = "__tsp_Context";
+const LAYER = "__tsp_Layer";
+const CAUSE = "__tsp_Cause";
+const PREDICATE = "__tsp_Predicate";
+const TRY = "__tsp_try";
 
 /** Built-in functions that throw on invalid input: called as `name(...)`. */
 const THROWING_CALLS = new Set([
@@ -58,7 +58,7 @@ const THROWING_CALLS = new Set([
 const THROWING_CONSTRUCTORS = new Set(["URL", "RegExp"]);
 
 /** Language errors that the translator detects without type information. */
-export const EtsError = {
+export const LanguageError = {
   UnwrapOutsideGenerator: {
     code: 1001,
     messageText: "`!` can only be used in an effect function, an effect block or a generator.",
@@ -95,9 +95,9 @@ export const EtsError = {
   },
 } as const satisfies Record<string, { code: number; messageText: string }>;
 
-type EtsError = (typeof EtsError)[keyof typeof EtsError];
+type LanguageError = (typeof LanguageError)[keyof typeof LanguageError];
 
-/** Translates `.ets` source to TypeScript; see {@link createTransformer}. */
+/** Translates `.tsp` source to TypeScript; see {@link createTransformer}. */
 export type Transformer = (source: string) => Promise<TransformResult>;
 
 export interface Range {
@@ -213,7 +213,7 @@ const SCOPE_KINDS: ReadonlySet<SyntaxKind> = new Set([
 ]);
 
 /**
- * Creates a translator from `.ets` source to TypeScript.
+ * Creates a translator from `.tsp` source to TypeScript.
  *
  * Translation never adds or removes line breaks before the end of the source,
  * so line numbers in stack traces match the source even without source maps.
@@ -239,14 +239,14 @@ export interface MarkerTarget {
   readonly parameters: readonly Range[];
 }
 
-/** ETS-Lang constructs of a source text. */
+/** TS Plus constructs of a source text. */
 export interface Constructs {
   readonly markers: readonly MarkerTarget[];
   /** Starts of `void` expressions, including `try` markers, in source order. */
   readonly voids: readonly number[];
 }
 
-/** Finds the ETS-Lang constructs of `source`; the formatter builds on it. */
+/** Finds the TS Plus constructs of `source`; the formatter builds on it. */
 export function findConstructs(api: API, source: string): Promise<Constructs> {
   return withMarkers(api, source, ({ sourceFile, toSource }, matched) => {
     const startOf = (node: Node) => toSource(node.getStart(sourceFile));
@@ -291,7 +291,7 @@ async function withMarkers<T>(
 ): Promise<T> {
   const parse = async (markers: readonly Marker[]) => {
     const prepared = prepare(source, markers);
-    const retained = await api.createSourceFile("/ets/source.ts", prepared.text);
+    const retained = await api.createSourceFile("/tsplus/source.ts", prepared.text);
     const parsed = { sourceFile: retained.sourceFile, toSource: prepared.toSource };
     return { parsed, matched: matchMarkers(source, parsed, markers), retained };
   };
@@ -407,7 +407,7 @@ function translate(
     edits.push({ start, end, pieces, seq: edits.length });
   };
   const report = (
-    error: EtsError,
+    error: LanguageError,
     { start, end }: Range,
     messageText: string = error.messageText,
   ) => {
@@ -480,7 +480,7 @@ function translate(
     if (isNonNullExpression(node)) {
       const bang = { start: endOf(node) - 1, end: endOf(node) };
       if (context === undefined) {
-        report(EtsError.UnwrapOutsideGenerator, bang);
+        report(LanguageError.UnwrapOutsideGenerator, bang);
         visit(node.expression, context);
         edit(bang.start, bang.end);
         return;
@@ -539,12 +539,12 @@ function translate(
     const [first] = clauses;
     if (first === undefined) return;
     if (!isNonNullExpression(base)) {
-      report(EtsError.CatchWithoutUnwrap, first.marker);
+      report(LanguageError.CatchWithoutUnwrap, first.marker);
       visit(base, context);
       dropClauses(base, node);
       return;
     }
-    if (context?.kind !== "effect") report(EtsError.CatchOutsideEffect, first.marker);
+    if (context?.kind !== "effect") report(LanguageError.CatchOutsideEffect, first.marker);
 
     const bang = { start: endOf(base) - 1, end: endOf(base) };
     edit(startOf(base), startOf(base), "(yield* ");
@@ -554,9 +554,9 @@ function translate(
   };
 
   /**
-   * `try x` becomes `__ets_try(() => x)`, an effect that runs `x` and turns an
+   * `try x` becomes `__tsp_try(() => x)`, an effect that runs `x` and turns an
    * exception or a rejected promise into an `UnknownError` failure. A `!` at
-   * the end runs it: `try x!` becomes `(yield* __ets_try(() => x))`, and
+   * the end runs it: `try x!` becomes `(yield* __tsp_try(() => x))`, and
    * clauses after the `!` handle the failure.
    */
   const visitTry = (
@@ -569,7 +569,7 @@ function translate(
     usesTry = true;
 
     if (first !== undefined && !isNonNullExpression(unwrapped)) {
-      report(EtsError.CatchWithoutUnwrap, first.marker);
+      report(LanguageError.CatchWithoutUnwrap, first.marker);
       edit(marker.start, marker.end, `${TRY}(() =>`);
       visit(unwrapped, undefined);
       dropClauses(unwrapped, node.expression);
@@ -577,7 +577,7 @@ function translate(
       return;
     }
     if (!isNonNullExpression(unwrapped)) {
-      if (isExpressionStatement(node.parent)) report(EtsError.UnusedTry, marker);
+      if (isExpressionStatement(node.parent)) report(LanguageError.UnusedTry, marker);
       // Whitespace after `try` is kept, so line numbers do not change.
       edit(marker.start, marker.end, `${TRY}(() =>`);
       // The operand runs inside a thunk, where `!` is not available.
@@ -587,7 +587,7 @@ function translate(
     }
 
     const bang = { start: endOf(unwrapped) - 1, end: endOf(unwrapped) };
-    if (context?.kind !== "effect") report(EtsError.UnwrapOutsideGenerator, bang);
+    if (context?.kind !== "effect") report(LanguageError.UnwrapOutsideGenerator, bang);
     edit(marker.start, marker.end, `(yield* ${TRY}(() =>`);
     visit(unwrapped.expression, undefined);
     if (first === undefined) {
@@ -611,11 +611,11 @@ function translate(
     clauses.forEach(({ handler, marker }, index) => {
       const parameter = handler.parameters[0];
       const name: Piece =
-        parameter === undefined ? "__ets_error" : { copy: rangeOf(parameter.name) };
+        parameter === undefined ? "__tsp_error" : { copy: rangeOf(parameter.name) };
       const type = parameter?.type;
       const previousIsTyped =
         index > 0 && clauses[index - 1]?.handler.parameters[0]?.type !== undefined;
-      if (index > 0 && !previousIsTyped) report(EtsError.UnreachableCatch, marker);
+      if (index > 0 && !previousIsTyped) report(LanguageError.UnreachableCatch, marker);
 
       const handlerStart: Piece[] = ["(", name, ") => ", effect, ".gen(function* () "];
       let header: Piece[];
@@ -623,12 +623,12 @@ function translate(
         const members = isUnionTypeNode(type) ? [...type.types] : [type];
         const checks = members.flatMap((member, memberIndex): Piece[] => [
           memberIndex === 0 ? "" : " || ",
-          "__ets_error instanceof ",
+          "__tsp_error instanceof ",
           { copy: rangeOf(member) },
         ]);
         header = [
           effect,
-          ".catchIf((__ets_error): __ets_error is ",
+          ".catchIf((__tsp_error): __tsp_error is ",
           { copy: rangeOf(type) },
           " => ",
           ...checks,
@@ -654,7 +654,7 @@ function translate(
           : type === undefined
             ? [")"]
             : nextIsTyped
-              ? ["), (__ets_rest) => ", effect, ".fail(__ets_rest).pipe("]
+              ? ["), (__tsp_rest) => ", effect, ".fail(__tsp_rest).pipe("]
               : ["), "];
       if (next !== undefined && type !== undefined && nextIsTyped) open++;
       edit(marker.close, marker.close, ...suffix);
@@ -727,7 +727,7 @@ function translate(
         ? ""
         : `, or import "${module}" with { throws: "never" } if its functions never throw`;
     report(
-      EtsError.ThrowingCall,
+      LanguageError.ThrowingCall,
       rangeOf(callee),
       `\`${call}\` may throw. Wrap the call in \`try\`${optOut}.`,
     );
@@ -751,9 +751,9 @@ function translate(
 
     edit(marker.start, marker.next);
     if (modifiers(node).some((m) => m.kind === SyntaxKind.AsyncKeyword)) {
-      report(EtsError.AsyncEffectFunction, marker.keyword);
+      report(LanguageError.AsyncEffectFunction, marker.keyword);
     }
-    if (isGenerator) report(EtsError.GeneratorEffectFunction, marker.keyword);
+    if (isGenerator) report(LanguageError.GeneratorEffectFunction, marker.keyword);
 
     node.forEachChild((child) => {
       if (child !== body) visit(child, undefined);
@@ -852,7 +852,7 @@ function throwsByDefault(module: string): boolean {
   const isRelative = module.startsWith(".") || module.startsWith("/");
   const isEffect =
     module === "effect" || module.startsWith("effect/") || module.startsWith("@effect/");
-  return !isRelative && !isEffect && !module.endsWith(".ets");
+  return !isRelative && !isEffect && !module.endsWith(".tsp");
 }
 
 /** Runs a function, turning an exception or a rejected promise into an `UnknownError` failure. */

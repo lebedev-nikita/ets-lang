@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// `ets-fmt`: formats `.ets` files with oxfmt.
+// `tsplus-fmt`: formats `.tsp` files with oxfmt.
 //
-//   ets-fmt [--check] [paths...]       formats .ets files in place; `--check` only lists
+//   tsplus-fmt [--check] [paths...]       formats .tsp files in place; `--check` only lists
 //                                      unformatted files. Paths default to the current directory.
-//   ets-fmt --stdin-filepath <path>    formats standard input as the file at `path` and
+//   tsplus-fmt --stdin-filepath <path>    formats standard input as the file at `path` and
 //                                      prints the result, for editors.
 //
 // Options come from the nearest `.oxfmtrc.json`, or from the `fmt` section of the
@@ -48,7 +48,7 @@ async function formatStdin(path: string): Promise<number> {
 async function formatFiles(paths: readonly string[], check: boolean): Promise<number> {
   const options = await loadOptions(process.cwd());
   let failed = false;
-  for (const file of paths.flatMap((path) => findEtsFiles(path))) {
+  for (const file of paths.flatMap((path) => findTsPlusFiles(path))) {
     const source = readFileSync(file, "utf8");
     const result = await format(source, options);
     for (const error of result.errors) console.error(`${file}: ${error}`);
@@ -64,14 +64,14 @@ async function formatFiles(paths: readonly string[], check: boolean): Promise<nu
 }
 
 /**
- * `.ets` files at `path`. In a Git repository, directories are searched
+ * `.tsp` files at `path`. In a Git repository, directories are searched
  * without ignored files; elsewhere, without `node_modules` and dot directories.
  */
-function findEtsFiles(path: string): string[] {
+function findTsPlusFiles(path: string): string[] {
   if (!statSync(path).isDirectory()) return [path];
   const git = spawnSync(
     "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.ets"],
+    ["ls-files", "--cached", "--others", "--exclude-standard", "--", "*.tsp"],
     { cwd: path, encoding: "utf8" },
   );
   if (git.status === 0) {
@@ -83,9 +83,11 @@ function findEtsFiles(path: string): string[] {
   return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
-      return entry.name === "node_modules" || entry.name.startsWith(".") ? [] : findEtsFiles(child);
+      return entry.name === "node_modules" || entry.name.startsWith(".")
+        ? []
+        : findTsPlusFiles(child);
     }
-    return entry.name.endsWith(".ets") ? [relative(".", child)] : [];
+    return entry.name.endsWith(".tsp") ? [relative(".", child)] : [];
   });
 }
 

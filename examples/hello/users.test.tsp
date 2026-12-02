@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { expect, test } from "vite-plus/test";
-import { getUser, Users } from "./users.ets";
+import { getUser, Users } from "./users.tsp";
 
 const UsersTest = Layer.succeed(Users)({
   find: (id) => Effect.succeed(id === 7 ? { id, name: "Grace" } : undefined),

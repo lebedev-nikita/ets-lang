@@ -1,15 +1,15 @@
 {
-  "name": "ets-lang",
-  "displayName": "ETS-Lang",
+  "name": "tsplus",
+  "displayName": "TS Plus",
   "version": "0.0.1",
   "private": true,
-  "description": "ETS-Lang: TypeScript with first-class syntax for Effect",
+  "description": "TS Plus: TypeScript with first-class syntax for Effect",
   "categories": [
     "Programming Languages"
   ],
   "license": "MIT",
   "repository": "https://github.com/lebedev-nikita/ets-lang",
-  "publisher": "ets-lang",
+  "publisher": "tsplus",
   "main": "./dist/extension.cjs",
   "scripts": {},
   "dependencies": {
@@ -22,49 +22,49 @@
   "contributes": {
     "languages": [
       {
-        "id": "ets",
+        "id": "tsplus",
         "aliases": [
-          "ETS",
-          "ets"
+          "TS Plus",
+          "tsplus"
         ],
         "extensions": [
-          ".ets"
+          ".tsp"
         ],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "ets",
-        "scopeName": "source.ets",
-        "path": "./syntaxes/ets.tmLanguage.json"
+        "language": "tsplus",
+        "scopeName": "source.tsplus",
+        "path": "./syntaxes/tsplus.tmLanguage.json"
       },
       {
-        "scopeName": "ets.injection",
-        "path": "./syntaxes/ets.injection.tmLanguage.json",
+        "scopeName": "tsplus.injection",
+        "path": "./syntaxes/tsplus.injection.tmLanguage.json",
         "injectTo": [
-          "source.ets"
+          "source.tsplus"
         ]
       }
     ],
     "configuration": {
-      "title": "ETS-Lang",
+      "title": "TS Plus",
       "properties": {
-        "ets.typescriptPath": {
+        "tsplus.typescriptPath": {
           "type": "string",
           "default": "",
           "description": "Path to the `tsc` launcher of TypeScript 7.1 or later. Defaults to node_modules/typescript/bin/tsc in the workspace."
         },
-        "ets.formatterPath": {
+        "tsplus.formatterPath": {
           "type": "string",
           "default": "",
-          "description": "Path to the `ets-fmt` script that formats `.ets` files. Defaults to the one of the ets-lang package in the workspace."
+          "description": "Path to the `tsplus-fmt` script that formats `.tsp` files. Defaults to the one of the tsplus package in the workspace."
         }
       }
     },
     "configurationDefaults": {
-      "[ets]": {
-        "editor.defaultFormatter": "ets-lang.ets-lang"
+      "[tsplus]": {
+        "editor.defaultFormatter": "tsplus.tsplus"
       }
     }
   },
@@ -74,7 +74,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "The language server runs the ETS-Lang content mapper, which executes code from the workspace."
+      "description": "The language server runs the TS Plus content mapper, which executes code from the workspace."
     }
   }
 }

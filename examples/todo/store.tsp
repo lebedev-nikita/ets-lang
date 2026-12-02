@@ -1,5 +1,5 @@
 import { Effect, FileSystem, PlatformError, Schema } from "effect";
-import { CorruptStore, Todo, TodoList, TodoNotFound } from "./todo.ets";
+import { CorruptStore, Todo, TodoList, TodoNotFound } from "./todo.tsp";
 
 export type StoreError = CorruptStore | PlatformError.PlatformError;
 

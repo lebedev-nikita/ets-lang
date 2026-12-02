@@ -1,5 +1,5 @@
-// TypeScript content mapper for `.ets` files. TypeScript starts this process
-// when a project lists ETS-Lang in `contentMappers` and runs with
+// TypeScript content mapper for `.tsp` files. TypeScript starts this process
+// when a project lists TS Plus in `contentMappers` and runs with
 // `--runExternalCode`.
 import { runContentMapper } from "ts-content-mapper";
 import { API } from "typescript/async";
@@ -9,6 +9,6 @@ const api = new API();
 const transform = createTransformer(api);
 
 runContentMapper({
-  diagnosticSource: "ets",
+  diagnosticSource: "tsplus",
   transform: ({ content }) => transform(content),
 });

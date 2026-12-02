@@ -150,7 +150,7 @@ describe("formatter", () => {
     ).toEqual(["error NotFound { id: number }", "effect function f() {", "  return 'a'", "}"]);
   });
 
-  test("wraps lines at the width of the ETS-Lang syntax", async () => {
+  test("wraps lines at the width of the TS Plus syntax", async () => {
     const line = `layer(TodoStore) TodoStoreFile(path: string, options: Options, logger: Logger) {}`;
     expect(await formatLines([line], { printWidth: line.length })).toEqual([line]);
     expect(await formatLines([line], { printWidth: line.length - 1 })).toEqual([
@@ -164,12 +164,12 @@ describe("formatter", () => {
 
   test("keeps the source of the repository formatted and formatting idempotent", async () => {
     const files = [
-      "examples/hello/main.ets",
-      "examples/hello/users.ets",
-      "examples/todo/main.ets",
-      "examples/todo/store.ets",
-      "tests/fixtures/valid/catch.ets",
-      "tests/fixtures/invalid/errors.ets",
+      "examples/hello/main.tsp",
+      "examples/hello/users.tsp",
+      "examples/todo/main.tsp",
+      "examples/todo/store.tsp",
+      "tests/fixtures/valid/catch.tsp",
+      "tests/fixtures/invalid/errors.tsp",
     ];
     for (const file of files) {
       const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
@@ -184,11 +184,11 @@ describe("formatter", () => {
     expect(result.errors).not.toEqual([]);
   });
 
-  test("ets-fmt formats standard input for editors", () => {
+  test("tsplus-fmt formats standard input for editors", () => {
     const root = join(import.meta.dirname, "..");
     const result = spawnSync(
       process.execPath,
-      ["src/+fmt.ts", "--stdin-filepath", "examples/new.ets"],
+      ["src/+fmt.ts", "--stdin-filepath", "examples/new.tsp"],
       { cwd: root, input: "effect function f(){return 1}", encoding: "utf8" },
     );
     expect(result.stderr).toBe("");

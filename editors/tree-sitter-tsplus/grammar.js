@@ -1,8 +1,8 @@
 /**
- * @file Tree-sitter grammar for ETS-Lang: TypeScript with first-class syntax for Effect.
+ * @file Tree-sitter grammar for TS Plus: TypeScript with first-class syntax for Effect.
  * @license MIT
  *
- * Extends tree-sitter-typescript with the ETS-Lang constructs described in
+ * Extends tree-sitter-typescript with the TS Plus constructs described in
  * docs/decisions.md. Tree-sitter requires grammars to be JavaScript files.
  */
 
@@ -14,7 +14,7 @@ const TypeScript = require("tree-sitter-typescript/typescript/grammar");
 const KEYWORDS = ["effect", "gen", "error", "service", "layer"];
 
 module.exports = grammar(TypeScript, {
-  name: "ets",
+  name: "tsplus",
 
   conflicts: ($, previous) =>
     previous.concat([

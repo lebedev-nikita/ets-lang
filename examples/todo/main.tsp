@@ -1,8 +1,8 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { readTitles } from "./import.ets";
-import { TodoStore, TodoStoreFile } from "./store.ets";
+import { readTitles } from "./import.tsp";
+import { TodoStore, TodoStoreFile } from "./store.tsp";
 
 /** Prints a message for an expected failure and sets a failing exit code. */
 const fail = effect (message: string) => {

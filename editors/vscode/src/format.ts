@@ -1,10 +1,10 @@
-// Formats `.ets` documents with `ets-fmt` of the workspace's ets-lang package.
+// Formats `.tsp` documents with `tsplus-fmt` of the workspace's tsplus package.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { findEtsLang } from "./package.ts";
+import { findTsPlus } from "./package.ts";
 
-/** Formats a `.ets` document with `ets-fmt`; problems go to `output`. */
+/** Formats a `.tsp` document with `tsplus-fmt`; problems go to `output`. */
 export async function formatDocument(
   document: vscode.TextDocument,
   folder: vscode.WorkspaceFolder,
@@ -13,7 +13,7 @@ export async function formatDocument(
   const script = formatterScript(folder.uri.fsPath);
   if (script === undefined) {
     void vscode.window.showWarningMessage(
-      "ETS-Lang formatting needs the ets-lang package in the workspace, or ets.formatterPath.",
+      "TS Plus formatting needs the tsplus package in the workspace, or tsplus.formatterPath.",
     );
     return [];
   }
@@ -25,7 +25,7 @@ export async function formatDocument(
   );
   if (result.code !== 0) {
     output.appendLine(result.stderr);
-    void vscode.window.showErrorMessage(`ETS-Lang could not format ${document.fileName}.`);
+    void vscode.window.showErrorMessage(`TS Plus could not format ${document.fileName}.`);
     return [];
   }
   const all = new vscode.Range(
@@ -35,15 +35,13 @@ export async function formatDocument(
   return [vscode.TextEdit.replace(all, result.stdout)];
 }
 
-/** The `ets-fmt` script: from `ets.formatterPath`, or the `bin` of the ets-lang package. */
+/** The `tsplus-fmt` script: from `tsplus.formatterPath`, or the `bin` of the tsplus package. */
 function formatterScript(root: string): string | undefined {
-  const configured = vscode.workspace.getConfiguration("ets").get<string>("formatterPath");
+  const configured = vscode.workspace.getConfiguration("tsplus").get<string>("formatterPath");
   if (configured !== undefined && configured !== "") return configured;
-  const etsLang = findEtsLang(root);
-  const script = etsLang?.manifest.bin?.["ets-fmt"];
-  return etsLang === undefined || script === undefined
-    ? undefined
-    : join(etsLang.directory, script);
+  const tsPlus = findTsPlus(root);
+  const script = tsPlus?.manifest.bin?.["tsplus-fmt"];
+  return tsPlus === undefined || script === undefined ? undefined : join(tsPlus.directory, script);
 }
 
 function run(command: string, args: readonly string[], cwd: string, input: string) {

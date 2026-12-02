@@ -1,5 +1,5 @@
-// Tokenizes `.ets` source the way VS Code does: with the TypeScript TextMate
-// grammar of VS Code and the grammars of the ETS-Lang extension.
+// Tokenizes `.tsp` source the way VS Code does: with the TypeScript TextMate
+// grammar of VS Code and the grammars of the TS Plus extension.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -13,8 +13,8 @@ const require = createRequire(import.meta.url);
 const syntaxes = join(import.meta.dirname, "..", "editors", "vscode", "syntaxes");
 
 const grammarPaths: Record<string, string> = {
-  "source.ets": join(syntaxes, "ets.tmLanguage.json"),
-  "ets.injection": join(syntaxes, "ets.injection.tmLanguage.json"),
+  "source.tsplus": join(syntaxes, "tsplus.tmLanguage.json"),
+  "tsplus.injection": join(syntaxes, "tsplus.injection.tmLanguage.json"),
   "source.ts": require.resolve("tm-grammars/grammars/typescript.json"),
 };
 
@@ -32,7 +32,7 @@ const registry = new Registry({
     const path = grammarPaths[scopeName];
     return path === undefined ? null : parseRawGrammar(readFileSync(path, "utf8"), path);
   },
-  getInjections: (scopeName) => (scopeName === "source.ets" ? ["ets.injection"] : undefined),
+  getInjections: (scopeName) => (scopeName === "source.tsplus" ? ["tsplus.injection"] : undefined),
 });
 
 export interface Token {
@@ -43,8 +43,8 @@ export interface Token {
 
 /** Tokens of the source, as VS Code highlights them. */
 export async function tokenize(source: string): Promise<Token[]> {
-  const grammar = await registry.loadGrammar("source.ets");
-  if (grammar === null) throw new Error("The ETS grammar did not load");
+  const grammar = await registry.loadGrammar("source.tsplus");
+  if (grammar === null) throw new Error("The TS Plus grammar did not load");
   const tokens: Token[] = [];
   let state: StateStack = INITIAL;
   source.split("\n").forEach((text, line) => {

@@ -1,6 +1,6 @@
-// Formats `.ets` source with oxfmt.
+// Formats `.tsp` source with oxfmt.
 //
-// oxfmt formats only the languages it knows, so ETS-Lang constructs are first
+// oxfmt formats only the languages it knows, so TS Plus constructs are first
 // encoded as TypeScript that oxfmt lays out the same way, and decoded after
 // formatting. Each encoded construct carries an identifier made of a prefix
 // character that does not occur in the source and the index of the construct,
@@ -40,7 +40,7 @@ export interface FormatResult {
   readonly errors: readonly string[];
 }
 
-/** Formats `.ets` source; see {@link createFormatter}. */
+/** Formats `.tsp` source; see {@link createFormatter}. */
 export type Formatter = (source: string, options?: FormatConfig) => Promise<FormatResult>;
 
 /** How an encoded construct is restored. */
@@ -59,7 +59,7 @@ interface Replacement extends Range {
 const PREFIXES = ["ɵ", "ʘ", "ǂ"];
 
 /**
- * Creates a formatter for `.ets` source that formats with oxfmt, so `.ets`
+ * Creates a formatter for `.tsp` source that formats with oxfmt, so `.tsp`
  * files get the same style as TypeScript files. `api` parses source text.
  */
 export function createFormatter(api: API): Formatter {
@@ -75,7 +75,7 @@ export function createFormatter(api: API): Formatter {
     }
     const code = await decode(api, formatted.code, encoded.entries, encoded.tries, prefix);
     if (code.includes(prefix)) {
-      return { code: source, errors: ["An ETS-Lang construct could not be restored"] };
+      return { code: source, errors: ["An TS Plus construct could not be restored"] };
     }
     return { code, errors: [] };
   };
@@ -188,7 +188,7 @@ async function decode(
   tries: readonly boolean[],
   prefix: string,
 ): Promise<string> {
-  await using retained = await api.createSourceFile("/ets/formatted.ts", text);
+  await using retained = await api.createSourceFile("/tsplus/formatted.ts", text);
   const sourceFile = retained.sourceFile;
   const replacements: Replacement[] = [];
   const replace = (start: number, end: number, replacement: string) => {

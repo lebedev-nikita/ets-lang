@@ -1,12 +1,12 @@
 import { API } from "typescript/async";
 import { afterAll, describe, expect, test } from "vite-plus/test";
-import { createTransformer, EtsError } from "../src/transform.ts";
+import { createTransformer, LanguageError } from "../src/transform.ts";
 
 const api = new API();
 afterAll(() => api.close());
 const transform = createTransformer(api);
 
-const IMPORT = '\nimport { Effect as __ets_Effect } from "effect";\n';
+const IMPORT = '\nimport { Effect as __tsp_Effect } from "effect";\n';
 
 const code = async (source: string) => (await transform(source)).text;
 const errorCodes = async (source: string) =>
@@ -15,21 +15,21 @@ const errorCodes = async (source: string) =>
 describe("effect functions", () => {
   test("wraps a block body in Effect.gen", async () => {
     expect(await code("export effect function f(a: number) {\n  return a;\n}")).toBe(
-      "export function f(a: number) { return __ets_Effect.gen(function* () {\n  return a;\n}); }" +
+      "export function f(a: number) { return __tsp_Effect.gen(function* () {\n  return a;\n}); }" +
         IMPORT,
     );
   });
 
   test("wraps an expression body of an arrow function", async () => {
     expect(await code("const f = effect (a: number) => a;")).toBe(
-      "const f = (a: number) => __ets_Effect.gen(function* () { return a });" + IMPORT,
+      "const f = (a: number) => __tsp_Effect.gen(function* () { return a });" + IMPORT,
     );
   });
 
   test("supports function expressions and parameter names without parentheses", async () => {
     expect(await code("const f = effect function () {}, g = effect x => x;")).toBe(
-      "const f = function () { return __ets_Effect.gen(function* () {}); }, " +
-        "g = x => __ets_Effect.gen(function* () { return x });" +
+      "const f = function () { return __tsp_Effect.gen(function* () {}); }, " +
+        "g = x => __tsp_Effect.gen(function* () { return x });" +
         IMPORT,
     );
   });
@@ -49,17 +49,17 @@ describe("effect functions", () => {
 
   test("finds markers after template literals and regular expressions", async () => {
     expect(await code("const a = `${{}}`, r = /}/;\neffect function f() {}")).toBe(
-      "const a = `${{}}`, r = /}/;\nfunction f() { return __ets_Effect.gen(function* () {}); }" +
+      "const a = `${{}}`, r = /}/;\nfunction f() { return __tsp_Effect.gen(function* () {}); }" +
         IMPORT,
     );
   });
 
   test("cannot be async or a generator", async () => {
     expect(await errorCodes("effect async function f() {}")).toEqual([
-      EtsError.AsyncEffectFunction.code,
+      LanguageError.AsyncEffectFunction.code,
     ]);
     expect(await errorCodes("effect function* f() {}")).toEqual([
-      EtsError.GeneratorEffectFunction.code,
+      LanguageError.GeneratorEffectFunction.code,
     ]);
   });
 });
@@ -67,14 +67,14 @@ describe("effect functions", () => {
 describe("`!`", () => {
   test("unwraps with yield*", async () => {
     expect(await code("effect function f() { return g()!.name; }")).toBe(
-      "function f() { return __ets_Effect.gen(function* () { return (yield* g()).name; }); }" +
+      "function f() { return __tsp_Effect.gen(function* () { return (yield* g()).name; }); }" +
         IMPORT,
     );
   });
 
   test("unwraps nested operands inside out", async () => {
     expect(await code("effect function f() { return g(h()!)!; }")).toBe(
-      "function f() { return __ets_Effect.gen(function* () { return (yield* g((yield* h()))); }); }" +
+      "function f() { return __tsp_Effect.gen(function* () { return (yield* g((yield* h()))); }); }" +
         IMPORT,
     );
   });
@@ -83,7 +83,7 @@ describe("`!`", () => {
     const result = await transform("function f() { return g()!; }");
     expect(result.text).toBe("function f() { return g(); }");
     expect(result.diagnostics).toEqual([
-      { ...EtsError.UnwrapOutsideGenerator, start: 25, length: 1 },
+      { ...LanguageError.UnwrapOutsideGenerator, start: 25, length: 1 },
     ]);
   });
 
@@ -93,14 +93,16 @@ describe("`!`", () => {
       "  const h = () => g()!;\n" +
       "  class C { x = g()!; }\n" +
       "}";
-    expect(await errorCodes(source)).toEqual(Array(3).fill(EtsError.UnwrapOutsideGenerator.code));
+    expect(await errorCodes(source)).toEqual(
+      Array(3).fill(LanguageError.UnwrapOutsideGenerator.code),
+    );
   });
 });
 
 describe("blocks", () => {
   test("effect { } is an Effect.gen block", async () => {
     expect(await code("const p = effect {\n  return a()!;\n};")).toBe(
-      "const p = __ets_Effect.gen(function* () {\n  return (yield* a());\n});" + IMPORT,
+      "const p = __tsp_Effect.gen(function* () {\n  return (yield* a());\n});" + IMPORT,
     );
   });
 
@@ -118,13 +120,13 @@ describe("blocks", () => {
 
   test("allow member access after the block", async () => {
     expect(await code("const p = effect { return 1 }.pipe(f);\nconst q = 2;")).toBe(
-      "const p = __ets_Effect.gen(function* () { return 1 }).pipe(f);\nconst q = 2;" + IMPORT,
+      "const p = __tsp_Effect.gen(function* () { return 1 }).pipe(f);\nconst q = 2;" + IMPORT,
     );
   });
 
   test("effect(args) { } adds a span", async () => {
     expect(await code('const p = effect("load") { return 1 };')).toBe(
-      'const p = __ets_Effect.gen(function* () { return 1 }).pipe(__ets_Effect.withSpan("load"));' +
+      'const p = __tsp_Effect.gen(function* () { return 1 }).pipe(__tsp_Effect.withSpan("load"));' +
         IMPORT,
     );
   });
@@ -139,9 +141,9 @@ describe("blocks", () => {
     expect(
       await code("effect function f() { const o = gen(Option) { return a! }; throw e; }"),
     ).toBe(
-      "function f() { return __ets_Effect.gen(function* () { " +
+      "function f() { return __tsp_Effect.gen(function* () { " +
         "const o = Option.gen(function* () { return (yield* a) }); " +
-        "return yield* __ets_Effect.fail(e); }); }" +
+        "return yield* __tsp_Effect.fail(e); }); }" +
         IMPORT,
     );
   });
@@ -170,15 +172,15 @@ describe("blocks", () => {
 describe("function markers", () => {
   test("effect before a method", async () => {
     expect(await code("const s = { effect add(t) { return save(t)!; } };")).toBe(
-      "const s = { add(t) { return __ets_Effect.gen(function* () { return (yield* save(t)); }); } };" +
+      "const s = { add(t) { return __tsp_Effect.gen(function* () { return (yield* save(t)); }); } };" +
         IMPORT,
     );
   });
 
   test("effect(args) before a function adds a span", async () => {
     expect(await code('effect("users.get") function get(id) { return find(id)!; }')).toBe(
-      "function get(id) { return __ets_Effect.gen(function* () { return (yield* find(id)); })" +
-        '.pipe(__ets_Effect.withSpan("users.get")); }' +
+      "function get(id) { return __tsp_Effect.gen(function* () { return (yield* find(id)); })" +
+        '.pipe(__tsp_Effect.withSpan("users.get")); }' +
         IMPORT,
     );
   });
@@ -199,16 +201,16 @@ describe("function markers", () => {
 describe("catch", () => {
   test("handles errors of the unwrapped effect", async () => {
     expect(await code("effect function f() { return a()! catch (e: A) { return 1 } }")).toBe(
-      "function f() { return __ets_Effect.gen(function* () { return (yield* a().pipe( " +
-        "__ets_Effect.catchIf((__ets_error): __ets_error is A => __ets_error instanceof A, " +
-        "(e) => __ets_Effect.gen(function* () { return 1 })))) }); }" +
+      "function f() { return __tsp_Effect.gen(function* () { return (yield* a().pipe( " +
+        "__tsp_Effect.catchIf((__tsp_error): __tsp_error is A => __tsp_error instanceof A, " +
+        "(e) => __tsp_Effect.gen(function* () { return 1 })))) }); }" +
         IMPORT,
     );
   });
 
   test("checks every member of a union", async () => {
     expect(await code("const p = effect { return a()! catch (e: A | B) { return 1 } };")).toContain(
-      "__ets_error instanceof A || __ets_error instanceof B",
+      "__tsp_error instanceof A || __tsp_error instanceof B",
     );
   });
 
@@ -217,14 +219,14 @@ describe("catch", () => {
       "const p = effect { return a()! catch (e: A) { return 1 } catch (e: B) { return 2 } };",
     );
     expect(result).toContain(
-      "(__ets_rest) => __ets_Effect.fail(__ets_rest).pipe( __ets_Effect.catchIf(",
+      "(__tsp_rest) => __tsp_Effect.fail(__tsp_rest).pipe( __tsp_Effect.catchIf(",
     );
   });
 
   test("a clause without a type catches the rest", async () => {
     expect(await code("const p = effect { return a()! catch { return 0 } };")).toBe(
-      "const p = __ets_Effect.gen(function* () { return (yield* a().pipe( " +
-        "__ets_Effect.catch((__ets_error) => __ets_Effect.gen(function* () { return 0 })))) });" +
+      "const p = __tsp_Effect.gen(function* () { return (yield* a().pipe( " +
+        "__tsp_Effect.catch((__tsp_error) => __tsp_Effect.gen(function* () { return 0 })))) });" +
         IMPORT,
     );
   });
@@ -237,7 +239,7 @@ describe("catch", () => {
 
   test("is an error outside effect contexts", async () => {
     expect(await errorCodes("function f() { return a()! catch (e) { return 1 } }")).toEqual([
-      EtsError.CatchOutsideEffect.code,
+      LanguageError.CatchOutsideEffect.code,
     ]);
   });
 
@@ -246,7 +248,7 @@ describe("catch", () => {
       await errorCodes(
         "const p = effect { return a()! catch (e) { return 1 } catch (e: A) { return 2 } };",
       ),
-    ).toEqual([EtsError.UnreachableCatch.code]);
+    ).toEqual([LanguageError.UnreachableCatch.code]);
   });
 
   test("leaves try/catch alone", async () => {
@@ -256,17 +258,17 @@ describe("catch", () => {
 });
 
 describe("try", () => {
-  const HELPER = "function __ets_try<A, E, R>";
+  const HELPER = "function __tsp_try<A, E, R>";
 
   test("try x is a lazy effect", async () => {
     const result = await code("const e = try parse(text);");
-    expect(result.startsWith("const e = __ets_try(() => parse(text));")).toBe(true);
+    expect(result.startsWith("const e = __tsp_try(() => parse(text));")).toBe(true);
     expect(result).toContain(HELPER);
   });
 
   test("try x! runs it and unwraps the value", async () => {
     expect(await code("const p = effect { return try parse(text)!; };")).toMatch(
-      /^const p = __ets_Effect\.gen\(function\* \(\) \{ return \(yield\* __ets_try\(\(\) => parse\(text\)\)\); \}\);/,
+      /^const p = __tsp_Effect\.gen\(function\* \(\) \{ return \(yield\* __tsp_try\(\(\) => parse\(text\)\)\); \}\);/,
     );
   });
 
@@ -274,17 +276,17 @@ describe("try", () => {
     expect(
       await code("const p = effect { return try parse(t)! catch (e) { return 0 }; };"),
     ).toContain(
-      "(yield* __ets_try(() => parse(t)).pipe( __ets_Effect.catch((e) => __ets_Effect.gen(function* () { return 0 }))))",
+      "(yield* __tsp_try(() => parse(t)).pipe( __tsp_Effect.catch((e) => __tsp_Effect.gen(function* () { return 0 }))))",
     );
   });
 
   test("reports try without ! as a statement and catch without !", async () => {
     expect(await errorCodes("const p = effect { try write(x); };")).toEqual([
-      EtsError.UnusedTry.code,
+      LanguageError.UnusedTry.code,
     ]);
     expect(
       await errorCodes("const p = effect { return try read() catch (e) { return 1 }; };"),
-    ).toEqual([EtsError.CatchWithoutUnwrap.code]);
+    ).toEqual([LanguageError.CatchWithoutUnwrap.code]);
   });
 
   test("leaves try statements alone", async () => {
@@ -332,8 +334,8 @@ describe("calls that may throw", () => {
 describe("layers", () => {
   test("without parameters are constants", async () => {
     expect(await code("export layer(Store) StoreLive {\n  return { n: 1 };\n}")).toBe(
-      "export const StoreLive = __ets_Layer.effect(Store, __ets_Effect.gen(function* ()  {\n  return { n: 1 };\n}));" +
-        '\nimport { Layer as __ets_Layer, Effect as __ets_Effect } from "effect";\n',
+      "export const StoreLive = __tsp_Layer.effect(Store, __tsp_Effect.gen(function* ()  {\n  return { n: 1 };\n}));" +
+        '\nimport { Layer as __tsp_Layer, Effect as __tsp_Effect } from "effect";\n',
     );
   });
 
@@ -341,9 +343,9 @@ describe("layers", () => {
     expect(
       await code("layer(Store) StoreFile(path: string) { return { path: read(path)! }; }"),
     ).toBe(
-      "function StoreFile(path: string) { return __ets_Layer.effect(Store, __ets_Effect.gen(function* () " +
+      "function StoreFile(path: string) { return __tsp_Layer.effect(Store, __tsp_Effect.gen(function* () " +
         "{ return { path: (yield* read(path)) }; })); }" +
-        '\nimport { Layer as __ets_Layer, Effect as __ets_Effect } from "effect";\n',
+        '\nimport { Layer as __tsp_Layer, Effect as __tsp_Effect } from "effect";\n',
     );
   });
 });
@@ -351,25 +353,25 @@ describe("layers", () => {
 describe("declarations", () => {
   test("error declares a tagged error class", async () => {
     expect(await code("export error NotFound { id: number }")).toBe(
-      'export class NotFound extends __ets_Data.TaggedError("NotFound")< { id: number }> {}' +
-        '\nimport { Data as __ets_Data } from "effect";\n',
+      'export class NotFound extends __tsp_Data.TaggedError("NotFound")< { id: number }> {}' +
+        '\nimport { Data as __tsp_Data } from "effect";\n',
     );
   });
 
   test("service declares a service class", async () => {
     expect(await code("service Users {\n  find(id: number): Effect.Effect<User>;\n}")).toBe(
-      'class Users extends __ets_Context.Service<Users,  {\n  find(id: number): Effect.Effect<User>;\n}>()("Users") {}' +
-        '\nimport { Context as __ets_Context } from "effect";\n',
+      'class Users extends __tsp_Context.Service<Users,  {\n  find(id: number): Effect.Effect<User>;\n}>()("Users") {}' +
+        '\nimport { Context as __tsp_Context } from "effect";\n',
     );
   });
 
   test("keep line breaks before the body", async () => {
     const result = await code("service Users\n{\n}\nerror E\n{}\n");
     expect(result.split("\n").slice(0, 5)).toEqual([
-      "class Users extends __ets_Context.Service<Users, ",
+      "class Users extends __tsp_Context.Service<Users, ",
       "{",
       '}>()("Users") {}',
-      'class E extends __ets_Data.TaggedError("E")<',
+      'class E extends __tsp_Data.TaggedError("E")<',
       "{}> {}",
     ]);
   });
@@ -395,12 +397,12 @@ describe("declarations", () => {
   });
   test("arguments set the service key and the error tag", async () => {
     expect(await code('service("my/Db") Db {}')).toBe(
-      'class Db extends __ets_Context.Service<Db,  {}>()("my/Db") {}' +
-        '\nimport { Context as __ets_Context } from "effect";\n',
+      'class Db extends __tsp_Context.Service<Db,  {}>()("my/Db") {}' +
+        '\nimport { Context as __tsp_Context } from "effect";\n',
     );
     expect(await code('error("legacy/E") E {}')).toBe(
-      'class E extends __ets_Data.TaggedError("legacy/E")< {}> {}' +
-        '\nimport { Data as __ets_Data } from "effect";\n',
+      'class E extends __tsp_Data.TaggedError("legacy/E")< {}> {}' +
+        '\nimport { Data as __tsp_Data } from "effect";\n',
     );
   });
 });
@@ -408,7 +410,7 @@ describe("declarations", () => {
 describe("throw", () => {
   test("fails the effect inside effect functions", async () => {
     expect(await code("effect function f() { throw new E(); }")).toBe(
-      "function f() { return __ets_Effect.gen(function* () { return yield* __ets_Effect.fail(new E()); }); }" +
+      "function f() { return __tsp_Effect.gen(function* () { return yield* __tsp_Effect.fail(new E()); }); }" +
         IMPORT,
     );
   });

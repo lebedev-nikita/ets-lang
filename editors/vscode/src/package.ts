@@ -1,9 +1,9 @@
-// The ets-lang package of the workspace.
+// The tsplus package of the workspace.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-export interface EtsLangPackage {
+export interface TsPlusPackage {
   /** The directory of the package. */
   readonly directory: string;
   readonly manifest: {
@@ -14,14 +14,14 @@ export interface EtsLangPackage {
   };
 }
 
-/** The ets-lang package that the workspace at `root` resolves, if any. */
-export function findEtsLang(root: string): EtsLangPackage | undefined {
+/** The tsplus package that the workspace at `root` resolves, if any. */
+export function findTsPlus(root: string): TsPlusPackage | undefined {
   try {
     // Resolution from the workspace also finds the package when the workspace is the package.
-    const path = createRequire(join(root, "package.json")).resolve("ets-lang/package.json");
+    const path = createRequire(join(root, "package.json")).resolve("tsplus/package.json");
     return {
       directory: dirname(path),
-      manifest: JSON.parse(readFileSync(path, "utf8")) as EtsLangPackage["manifest"],
+      manifest: JSON.parse(readFileSync(path, "utf8")) as TsPlusPackage["manifest"],
     };
   } catch {
     return undefined;
@@ -30,16 +30,16 @@ export function findEtsLang(root: string): EtsLangPackage | undefined {
 
 /**
  * The `custom/setContentMapperContributions` parameters that run the content
- * mapper of `etsLang` for `.ets` files outside any tsconfig, in inferred projects.
+ * mapper of `tsPlus` for `.tsp` files outside any tsconfig, in inferred projects.
  */
-export function inferredProjectContributions({ directory, manifest }: EtsLangPackage) {
+export function inferredProjectContributions({ directory, manifest }: TsPlusPackage) {
   const contentMapper = manifest.typescript?.contentMapper;
   if (contentMapper === undefined) return undefined;
   return {
     contributions: [
       {
         contributorId: manifest.name,
-        extensions: [".ets"],
+        extensions: [".tsp"],
         inferredProjectContribution: {
           options: {},
           // `exec` is relative to the package.

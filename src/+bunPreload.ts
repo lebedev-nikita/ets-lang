@@ -1,5 +1,5 @@
-// Registers the `.ets` plugin for the Bun runtime:
-// `bun --preload ets-lang/bun-preload main.ets`, or `preload` in `bunfig.toml`.
-import { etsPlugin } from "./bun.ts";
+// Registers the `.tsp` plugin for the Bun runtime:
+// `bun --preload tsplus/bun-preload main.tsp`, or `preload` in `bunfig.toml`.
+import { tsPlusPlugin } from "./bun.ts";
 
-await Bun.plugin(etsPlugin());
+await Bun.plugin(tsPlusPlugin());

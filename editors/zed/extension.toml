@@ -1,16 +1,16 @@
-id = "ets"
-name = "ETS"
-description = "ETS-Lang: TypeScript with first-class syntax for Effect"
+id = "tsplus"
+name = "TS Plus"
+description = "TS Plus: TypeScript with first-class syntax for Effect"
 version = "0.0.1"
 schema_version = 1
-authors = ["ETS-Lang contributors"]
+authors = ["TS Plus contributors"]
 repository = "https://github.com/lebedev-nikita/ets-lang"
 
-[grammars.ets]
+[grammars.tsp]
 repository = "https://github.com/lebedev-nikita/ets-lang"
 rev = "8bb593d40435d8bf9800a28ada432d7fdbeda212"
-path = "editors/tree-sitter-ets"
+path = "editors/tree-sitter-tsplus"
 
-[language_servers.ets]
-name = "TypeScript (ETS)"
-languages = ["ETS"]
+[language_servers.tsp]
+name = "TypeScript (TS Plus)"
+languages = ["TS Plus"]

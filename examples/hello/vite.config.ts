@@ -1,10 +1,10 @@
 import { defineConfig } from "vite-plus";
-import { ets } from "../../src/vite.ts";
+import { tsplus } from "../../src/vite.ts";
 
 export default defineConfig({
-  plugins: [ets()],
+  plugins: [tsplus()],
   build: {
-    ssr: "main.ets",
+    ssr: "main.tsp",
     outDir: "dist",
     sourcemap: true,
   },

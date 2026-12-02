@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "scopeName": "ets.injection",
-  "injectionSelector": "L:source.ets -comment -string",
-  "comment": "ETS-Lang constructs on top of the TypeScript grammar. Bodies are left to TypeScript rules, so that their statements and types highlight as in TypeScript. Postfix ! is left to TypeScript too: it is TypeScript syntax, and consuming it here breaks TypeScript's tracking of calls.",
+  "scopeName": "tsplus.injection",
+  "injectionSelector": "L:source.tsplus -comment -string",
+  "comment": "TS Plus constructs on top of the TypeScript grammar. Bodies are left to TypeScript rules, so that their statements and types highlight as in TypeScript. Postfix ! is left to TypeScript too: it is TypeScript syntax, and consuming it here breaks TypeScript's tracking of calls.",
   "patterns": [
     { "include": "#export" },
     { "include": "#declaration" },
@@ -14,7 +14,7 @@
   ],
   "repository": {
     "export": {
-      "comment": "export before an ETS-Lang declaration or function: TypeScript's export rule would read the rest as an export list",
+      "comment": "export before an TS Plus declaration or function: TypeScript's export rule would read the rest as an export list",
       "match": "(?<![$\\w.])(export)\\s+(?:(default)\\s+)?(?=(?:effect|gen|error|service|layer)\\b(?!\\s*[.=,;)]))",
       "captures": {
         "1": { "name": "keyword.control.export.ts" },
@@ -25,7 +25,7 @@
       "comment": "error Name { fields } or service(\"key\") Name { members }",
       "begin": "(?<![$\\w.])(error|service)\\s*(\\([^()]*\\))?\\s*([A-Za-z_$][\\w$]*)(?=\\s*\\{)",
       "beginCaptures": {
-        "1": { "name": "storage.type.ets" },
+        "1": { "name": "storage.type.tsplus" },
         "2": { "patterns": [{ "include": "source.ts#expression" }] },
         "3": { "name": "entity.name.type.class.ts" }
       },
@@ -36,7 +36,7 @@
       "comment": "layer(Service) Name { ... } or layer(Service) Name(params) { ... }",
       "begin": "(?<![$\\w.])(layer)\\s*(\\([^()]*\\))\\s*([A-Za-z_$][\\w$]*)(?=\\s*[({])",
       "beginCaptures": {
-        "1": { "name": "storage.type.ets" },
+        "1": { "name": "storage.type.tsplus" },
         "2": { "patterns": [{ "include": "source.ts#expression" }] },
         "3": { "name": "entity.name.function.ts" }
       },
@@ -51,7 +51,7 @@
       "comment": "effect { ... } or gen(M) { ... }: statements, where TypeScript would see an object literal",
       "begin": "(?<![$\\w.])(effect|gen)\\s*(\\([^()]*\\))?\\s*(\\{)",
       "beginCaptures": {
-        "1": { "name": "storage.modifier.ets" },
+        "1": { "name": "storage.modifier.tsplus" },
         "2": { "patterns": [{ "include": "source.ts#expression" }] },
         "3": { "name": "punctuation.definition.block.ts" }
       },
@@ -79,7 +79,7 @@
     "marker": {
       "comment": "effect or gen(M) before a function, a method or an arrow function",
       "match": "(?<![$\\w.])(effect|gen)\\b(?=\\s*(?:\\([^()]*\\)\\s*)?(?:function\\b|async\\b|[A-Za-z_$][\\w$]*\\s*(?:[(<]|=>)|\\([^()]*\\)\\s*(?::[^=]*)?=>))",
-      "name": "storage.modifier.ets"
+      "name": "storage.modifier.tsplus"
     }
   }
 }

@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { TodoStore, TodoStoreFile } from "./store.ets";
+import { TodoStore, TodoStoreFile } from "./store.tsp";
 
 const withStore = (path: string) =>
   Effect.provide(TodoStoreFile(path).pipe(Layer.provide(NodeServices.layer)));

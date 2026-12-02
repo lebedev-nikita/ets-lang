@@ -1,7 +1,7 @@
-// Zed settings for this repository: `.ets` files are formatted with ets-fmt.
+// Zed settings for this repository: `.tsp` files are formatted with tsplus-fmt.
 {
   "languages": {
-    "ETS": {
+    "TS Plus": {
       "formatter": {
         "external": {
           "command": "node",
