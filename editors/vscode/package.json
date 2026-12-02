@@ -54,7 +54,17 @@
           "type": "string",
           "default": "",
           "description": "Path to the `tsc` launcher of TypeScript 7.1 or later. Defaults to node_modules/typescript/bin/tsc in the workspace."
+        },
+        "ets.formatterPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the `ets-fmt` script that formats `.ets` files. Defaults to the one of the ets-lang package in the workspace."
         }
+      }
+    },
+    "configurationDefaults": {
+      "[ets]": {
+        "editor.defaultFormatter": "ets-lang.ets-lang"
       }
     }
   },

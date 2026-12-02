@@ -13,7 +13,9 @@ effect function greet(id: number) {
 const program = effect {
   console.log(greet(1)!);
   const missing = Effect.result(greet(2))!;
-  console.log(missing._tag === "Failure" ? `Failed with ${missing.failure._tag}` : "Unexpected success");
+  console.log(
+    missing._tag === "Failure" ? `Failed with ${missing.failure._tag}` : "Unexpected success",
+  );
 }.pipe(Effect.provide(UsersLive));
 
 Effect.runPromise(program);

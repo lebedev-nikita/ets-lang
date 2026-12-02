@@ -61,7 +61,38 @@ Type information, errors, go to definition and other language features come from
 
 **VS Code.** Run `just vscode`, which packages the extension into `editors/vscode/dist/ets-lang.vsix`, then install it with `code --install-extension editors/vscode/dist/ets-lang.vsix`. The extension runs only in trusted workspaces, because the content mapper executes code from the workspace; `ets.typescriptPath` sets the `tsc` launcher.
 
-Formatting `.ets` is not supported yet: the TypeScript formatter sees the translated code, so the language server makes no formatting edits in `.ets` files.
+## Formatting
+
+`ets-fmt` formats `.ets` files with [oxfmt](https://oxc.rs/docs/guide/usage/formatter), in the style that oxfmt gives TypeScript files:
+
+```sh
+ets-fmt [paths...]            # format .ets files in place; paths default to the current directory
+ets-fmt --check [paths...]    # list unformatted files
+ets-fmt --stdin-filepath src/main.ets < src/main.ets   # format standard input, for editors
+```
+
+Options come from the nearest `.oxfmtrc.json` or from the `fmt` section of the Vite+ config, as for `vp fmt`. Directories are searched without files that Git ignores.
+
+**VS Code.** The extension formats `.ets` documents with `ets-fmt` of the workspace's ets-lang package; `ets.formatterPath` sets another script.
+
+**Zed.** Extensions cannot set a formatter, so add it to the project's `.zed/settings.json`:
+
+```json
+{
+  "languages": {
+    "ETS": {
+      "formatter": {
+        "external": {
+          "command": "node_modules/.bin/ets-fmt",
+          "arguments": ["--stdin-filepath", "{buffer_path}"]
+        }
+      }
+    }
+  }
+}
+```
+
+This repository's [`.zed/settings.json`](.zed/settings.json) runs `src/+fmt.ts` instead.
 
 ## The language
 

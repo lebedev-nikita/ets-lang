@@ -26,4 +26,8 @@ const badField = new Missing({ id: "1" });
 
 error Never {}
 declare const fails: Effect.Effect<number, Missing>;
-const impossible = effect { return fails! catch (e: Never) { return 0 } };
+const impossible = effect {
+  return fails! catch (e: Never) {
+    return 0;
+  };
+};

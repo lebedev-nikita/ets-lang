@@ -25,5 +25,7 @@ effect function notRun() {
 }
 
 effect function catchWithoutUnwrap() {
-  return try parse("a") catch (e) { return 1 };
+  return try parse("a") catch (e) {
+    return 1;
+  };
 }
