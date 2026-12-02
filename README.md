@@ -105,8 +105,9 @@ This repository's [`.zed/settings.json`](.zed/settings.json) runs `src/+fmt.ts` 
 | Feature  | Syntax                    | Status      |
 | -------- | ------------------------- | ----------- |
 | `effect` | first-class Effect syntax | implemented |
+| `defer`  | `defer x` and `defer { }` | implemented |
 
-Features are independent: each can be enabled without the others, and no two features claim the same syntax. TS Plus reserves the TypeScript syntax that features give a new meaning, so enabling a feature never changes what existing code means: the non-null assertion `x!` and the name `_` are errors in every `.tsp` file. Candidates for the next features are `defer`, `_` lambdas such as `users.find(_.id == id)`, and parameters that cannot be reassigned by default; see [design decisions](docs/decisions.md#candidate-features).
+Features are independent: each can be enabled without the others, and no two features claim the same syntax. TS Plus reserves the TypeScript syntax that features give a new meaning, so enabling a feature never changes what existing code means: the non-null assertion `x!` and the name `_` are errors in every `.tsp` file. Candidates for the next features are `_` lambdas such as `users.find(_.id == id)`, and parameters that cannot be reassigned by default; see [design decisions](docs/decisions.md#candidate-features).
 
 ### `effect`
 
@@ -138,9 +139,25 @@ function getUser(userId: number) {
 }
 ```
 
+### `defer`
+
+`defer x;` and `defer { ... }` run code when the enclosing block exits, normally, by an exception or, in effect functions, by a failure or an interruption. Several `defer`s run in reverse order:
+
+```tsplus
+function copy(from: string, to: string) {
+  const input = open(from);
+  defer input.close();
+  const output = open(to);
+  defer output.close();
+  pipe(input, output);
+}
+```
+
+Outside effect functions, `defer` becomes a `using` declaration; in effect functions, an Effect finalizer. See [decision 25](docs/decisions.md#25-defer-runs-code-on-exit-from-its-block).
+
 ## How it works
 
-[`src/transform.ts`](src/transform.ts) translates a `.tsp` file to TypeScript with the enabled [features](src/features.ts), with span mappings and language errors; [`src/effect.ts`](src/effect.ts) translates the `effect` feature. The translation is purely syntactic and keeps line numbers.
+[`src/transform.ts`](src/transform.ts) translates a `.tsp` file to TypeScript with the enabled [features](src/features.ts), with span mappings and language errors; [`src/translate.ts`](src/translate.ts) holds the rules of each feature. The translation is purely syntactic and keeps line numbers.
 
 - For type checking, TypeScript starts [`src/+contentMapper.ts`](src/+contentMapper.ts) as a separate process, checks the translated code and maps its errors back to the `.tsp` source.
 - For running, [`src/compile.ts`](src/compile.ts) adds a source map, and the [Bun](src/bun.ts) and [Vite](src/vite.ts) plugins hand the TypeScript to the runtime or bundler.

@@ -8,9 +8,9 @@ import {
   MappedCodeBuilder,
   type TransformResult,
 } from "ts-content-mapper";
-import { createEffectTransformer } from "./effect.ts";
 import type { Features } from "./features.ts";
 import { tokenize } from "./tokens.ts";
+import { createTranslator } from "./translate.ts";
 
 /** Translates `.tsp` source with the enabled features; see {@link createTransformer}. */
 export type Transformer = (source: string, features: Features) => Promise<TransformResult>;
@@ -37,15 +37,16 @@ export const ReservedSyntax = {
  * unchanged. `api` is only used to parse source text.
  */
 export function createTransformer(api: API): Transformer {
-  const effect = createEffectTransformer(api);
+  const translate = createTranslator(api);
   return async (source, features) => {
     const reserved = findUnderscores(source);
-    if (features.has("effect")) {
-      const result = await effect(source);
-      return { ...result, diagnostics: [...reserved, ...(result.diagnostics ?? [])] };
-    }
-    const output = new MappedCodeBuilder(source).appendVerbatim(0, source.length).build(".ts");
-    return { ...output, diagnostics: [...reserved, ...(await findNonNullAssertions(api, source))] };
+    // With `effect`, `!` unwraps; the translator reports it where it cannot.
+    if (!features.has("effect")) reserved.push(...(await findNonNullAssertions(api, source)));
+    const result: TransformResult =
+      features.size > 0
+        ? await translate(source, features)
+        : new MappedCodeBuilder(source).appendVerbatim(0, source.length).build(".ts");
+    return { ...result, diagnostics: [...reserved, ...(result.diagnostics ?? [])] };
   };
 }
 
@@ -61,7 +62,10 @@ function findUnderscores(source: string): ContentMapperDiagnostic[] {
   });
 }
 
-/** Non-null assertions, `x!`, in TypeScript source. */
+/**
+ * Non-null assertions, `x!`. Syntax of other features does not parse as
+ * TypeScript, so the parser recovers around it.
+ */
 async function findNonNullAssertions(api: API, source: string): Promise<ContentMapperDiagnostic[]> {
   await using retained = await api.createSourceFile("/tsplus/source.ts", source);
   const diagnostics: ContentMapperDiagnostic[] = [];

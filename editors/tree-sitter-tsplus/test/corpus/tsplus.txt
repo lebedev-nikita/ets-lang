@@ -305,3 +305,39 @@ try { a(); } catch (e) { b(); }
           (call_expression
             (identifier)
             (arguments)))))))
+
+================================================================================
+Defer statements
+================================================================================
+
+function f() {
+  defer close();
+  defer {
+    log();
+  }
+  defer(1);
+}
+
+--------------------------------------------------------------------------------
+
+(program
+  (function_declaration
+    (identifier)
+    (formal_parameters)
+    (statement_block
+      (defer_statement
+        (expression_statement
+          (call_expression
+            (identifier)
+            (arguments))))
+      (defer_statement
+        (statement_block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (arguments)))))
+      (expression_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (number)))))))

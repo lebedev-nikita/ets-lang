@@ -1,6 +1,6 @@
 import { API } from "typescript/async";
 import { afterAll, describe, expect, test } from "vite-plus/test";
-import { LanguageError } from "../src/effect.ts";
+import { LanguageError } from "../src/translate.ts";
 import type { Feature } from "../src/features.ts";
 import { createTransformer } from "../src/transform.ts";
 

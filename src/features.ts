@@ -14,7 +14,7 @@ import type { OptionDiagnostic } from "ts-content-mapper";
 import type { API } from "typescript/async";
 
 /** Features in the order in which they were added to the language. */
-export const FEATURES = ["effect"] as const;
+export const FEATURES = ["effect", "defer"] as const;
 
 export type Feature = (typeof FEATURES)[number];
 

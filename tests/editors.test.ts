@@ -49,6 +49,12 @@ describe("VS Code grammar", () => {
         'export service("my/Users") Users { find(id: number): Effect.Effect<User> }',
         "export layer(Users) UsersLive(path: string) { return {}; }",
         "const t = try parse(text)! catch (e: SyntaxError) { throw new Invalid({}); };",
+        "function d() {",
+        "  defer close(handle);",
+        "  defer {",
+        "    const done = true;",
+        "  }",
+        "}",
       ].join("\n"),
     );
     expect(scopesOf(tokens, "effect")).toEqual(Array(5).fill("storage.modifier.tsplus"));
@@ -62,6 +68,10 @@ describe("VS Code grammar", () => {
     expect(scopesOf(tokens, "NotFound")).toEqual(["entity.name.type.class.ts"]);
     expect(scopesOf(tokens, "string")).toEqual(["support.type.primitive.ts"]);
     expect(scopesOf(tokens, "SyntaxError")).toEqual(["entity.name.type.ts"]);
+    expect(scopesOf(tokens, "defer")).toEqual(Array(2).fill("keyword.control.flow.tsplus"));
+    expect(scopesOf(tokens, "const").filter(isKeyword)).toHaveLength(
+      scopesOf(tokens, "const").length,
+    );
   });
 
   test("leaves identifiers with the same names alone", async () => {
@@ -70,9 +80,10 @@ describe("VS Code grammar", () => {
         "const effect = 1; effect(2); effect.run();",
         "console.error(error.message); throw error;",
         "const layer = Layer.merge(a, b); promise.catch(f); const tryAgain = 1;",
+        "const defer = (x: number) => x; defer(1); defer.call(null);",
       ].join("\n"),
     );
-    for (const word of ["effect", "error", "layer", "catch"]) {
+    for (const word of ["effect", "error", "layer", "catch", "defer"]) {
       expect(scopesOf(tokens, word).filter(isKeyword)).toEqual([]);
     }
   });

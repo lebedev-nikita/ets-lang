@@ -106,3 +106,32 @@ test("runs .tsp without enabled features as TypeScript under Bun", () => {
     rmSync(dir, { recursive: true });
   }
 });
+
+test("runs deferred code on exit from blocks, failures and interruptions under Bun", () => {
+  const result = run("bun", [
+    "--preload",
+    "./src/+bunPreload.ts",
+    join(root, "tests", "fixtures", "defer", "main.tsp"),
+  ]);
+  expect(result.stderr).toBe("");
+  expect(result.stdout.replace(/^\[.*\] INFO \(#\d+\): /m, "")).toBe(
+    [
+      "body",
+      "hello",
+      "world",
+      "open a",
+      "close a",
+      "open b",
+      "close b",
+      "load",
+      "async cleanup",
+      "cleanup after failure",
+      'Failure(Cause([Fail("boom")]))',
+      "inner cleanup",
+      "inner cleanup",
+      "early late",
+      "cleanup after interruption",
+      "",
+    ].join("\n"),
+  );
+});

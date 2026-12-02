@@ -14,7 +14,8 @@
 // - `x! catch (e: T) { ... }` becomes `x!((ɵ0, e: T) => { ... })`;
 // - `error Name { ... }` becomes `type ɵ0Name = { ... }`;
 // - `layer(S) Name(params) { ... }` becomes `function ɵ0ɵɵName(params) { ... }`;
-// - `try x` becomes `void x`; `void` expressions are told apart by their order.
+// - `try x` becomes `void x`; `void` expressions are told apart by their order;
+// - `defer x` becomes `ɵ0ɵɵ: x`, a labeled statement.
 //
 // Marker arguments, such as `"span"` in `effect("span")`, are kept as written.
 import { type FormatConfig, format as oxfmt } from "oxfmt";
@@ -23,13 +24,14 @@ import {
   isArrowFunction,
   isCallExpression,
   isIdentifier,
+  isLabeledStatement,
   isParameterDeclaration,
   isParenthesizedExpression,
   isTypeAliasDeclaration,
   isVoidExpression,
 } from "typescript/ast/is";
 import type { API } from "typescript/async";
-import { type Constructs, findConstructs, type Range } from "./effect.ts";
+import { type Constructs, findConstructs, type Range } from "./translate.ts";
 import type { Features } from "./features.ts";
 
 export type { FormatConfig };
@@ -52,7 +54,7 @@ export type Formatter = (
 type Entry =
   | { readonly kind: "function"; readonly marker: string; readonly anonymous: boolean }
   | { readonly kind: "method" | "arrow" | "block"; readonly marker: string }
-  | { readonly kind: "catch" }
+  | { readonly kind: "catch" | "defer" }
   | { readonly kind: "declaration"; readonly marker: string }
   | { readonly kind: "layer"; readonly marker: string; readonly hasParameters: boolean };
 
@@ -70,7 +72,7 @@ const PREFIXES = ["ɵ", "ʘ", "ǂ"];
  */
 export function createFormatter(api: API): Formatter {
   return async (source, features, options = {}) => {
-    if (!features.has("effect")) {
+    if (features.size === 0) {
       const formatted = await oxfmt("source.ts", source, options);
       return formatted.errors.length > 0
         ? { code: source, errors: formatted.errors.map((error) => error.message) }
@@ -80,14 +82,14 @@ export function createFormatter(api: API): Formatter {
     if (prefix === undefined) {
       return { code: source, errors: [`The source contains all of ${PREFIXES.join(" ")}`] };
     }
-    const encoded = encode(source, await findConstructs(api, source), prefix);
+    const encoded = encode(source, await findConstructs(api, source, features), prefix);
     const formatted = await oxfmt("source.ts", encoded.text, options);
     if (formatted.errors.length > 0) {
       return { code: source, errors: formatted.errors.map((error) => error.message) };
     }
     const code = await decode(api, formatted.code, encoded.entries, encoded.tries, prefix);
     if (code.includes(prefix)) {
-      return { code: source, errors: ["An TS Plus construct could not be restored"] };
+      return { code: source, errors: ["A TS Plus construct could not be restored"] };
     }
     return { code, errors: [] };
   };
@@ -184,6 +186,11 @@ function encode(source: string, { markers, voids }: Constructs, prefix: string) 
         replace(marker.start, marker.end, "void");
         tries.add(marker.start);
         break;
+      case "defer":
+        // A label of the deferred statement, as wide as `defer`.
+        replace(marker.start, marker.end, `${nextId(marker.end - marker.start - 1)}:`);
+        entries.push({ kind: "defer" });
+        break;
     }
   }
   return {
@@ -262,6 +269,9 @@ function restore(
       if (!entry.hasParameters) replace(id.end, startOf(body), " ");
       return;
     }
+    case "defer":
+      if (isLabeledStatement(parent)) replace(startOf(id), startOf(parent.statement), "defer ");
+      return;
     case "declaration": {
       const keyword = child(parent, SyntaxKind.TypeKeyword);
       if (!isTypeAliasDeclaration(parent) || keyword === undefined) return;

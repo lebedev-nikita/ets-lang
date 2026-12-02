@@ -1,7 +1,14 @@
 import { type Node, NodeFlags, type SourceFile, SyntaxKind } from "typescript/ast";
 import {
   isArrowFunction,
+  isAwaitExpression,
   isBlock,
+  isBreakStatement,
+  isContinueStatement,
+  isLabeledStatement,
+  isReturnStatement,
+  isSourceFile,
+  isSwitchStatement,
   isCallExpression,
   isExpressionStatement,
   isFunctionDeclaration,
@@ -23,6 +30,7 @@ import {
   isUnionTypeNode,
 } from "typescript/ast/is";
 import type { API } from "typescript/async";
+import type { Features } from "./features.ts";
 import { type Range, type Token, tokenize } from "./tokens.ts";
 import {
   type ContentMapperDiagnostic,
@@ -93,12 +101,32 @@ export const LanguageError = {
     code: 1008,
     messageText: "This call may throw. Wrap it in `try`.",
   },
+  DeferOutsideBlock: {
+    code: 3001,
+    messageText: "`defer` must be a statement directly in a block.",
+  },
+  DeferAtTopLevel: {
+    code: 3002,
+    messageText: "`defer` cannot be used at the top level of a module.",
+  },
+  DeferExit: {
+    code: 3003,
+    messageText: "`return`, `break` and `continue` cannot leave deferred code.",
+  },
+  DeferInGenBlock: {
+    code: 3004,
+    messageText: "`defer` cannot be used in a `gen(M)` block.",
+  },
+  DeferJump: {
+    code: 3005,
+    messageText: "`break` and `continue` cannot leave a block with `defer` in an effect function.",
+  },
 } as const satisfies Record<string, { code: number; messageText: string }>;
 
 type LanguageError = (typeof LanguageError)[keyof typeof LanguageError];
 
-/** Translates the `effect` feature to TypeScript; see {@link createEffectTransformer}. */
-export type EffectTransformer = (source: string) => Promise<TransformResult>;
+/** Translates `.tsp` source with the given features; see {@link createTranslator}. */
+export type Translator = (source: string, features: Features) => Promise<TransformResult>;
 
 export type { Range };
 
@@ -162,13 +190,21 @@ interface TryMarker extends Range {
   readonly kind: "try";
 }
 
+/** `defer` before an expression statement or a block; `start` and `end` span `defer`. */
+interface DeferMarker extends Range {
+  readonly kind: "defer";
+  /** Start of the deferred statement. */
+  readonly next: number;
+}
+
 export type Marker =
   | FunctionMarker
   | BlockMarker
   | DeclarationMarker
   | LayerMarker
   | CatchMarker
-  | TryMarker;
+  | TryMarker
+  | DeferMarker;
 
 const KEYWORDS = ["effect", "gen", "error", "service", "layer"] as const;
 type Keyword = (typeof KEYWORDS)[number];
@@ -188,7 +224,15 @@ interface Edit extends Range {
  * `M` with `M.gen` and `M.fail`, or a plain generator function.
  */
 type Context =
-  | { readonly kind: "effect" }
+  | {
+      readonly kind: "effect";
+      /**
+       * Number of enclosing blocks with `defer` that are not function bodies:
+       * their remaining statements run in a nested effect, and `return`
+       * returns `{ value }` from it.
+       */
+      readonly deferDepth?: number;
+    }
   | { readonly kind: "module"; readonly module: Range }
   | { readonly kind: "generator" };
 
@@ -210,8 +254,8 @@ const SCOPE_KINDS: ReadonlySet<SyntaxKind> = new Set([
 ]);
 
 /**
- * Creates a translator of the `effect` feature: from `.tsp` source with effect
- * syntax to TypeScript that uses Effect.
+ * Creates a translator from `.tsp` source with the syntax of the given
+ * features to TypeScript.
  *
  * Translation never adds or removes line breaks before the end of the source,
  * so line numbers in stack traces match the source even without source maps.
@@ -219,9 +263,11 @@ const SCOPE_KINDS: ReadonlySet<SyntaxKind> = new Set([
  * Source text is copied as is and mapped back to the source; generated glue
  * code is unmapped.
  */
-export function createEffectTransformer(api: API): EffectTransformer {
-  return (source) =>
-    withMarkers(api, source, (parsed, matched) => translate(source, parsed, matched));
+export function createTranslator(api: API): Translator {
+  return (source, features) =>
+    withMarkers(api, source, features, (parsed, matched) =>
+      translate(source, parsed, matched, features),
+    );
 }
 
 /** A construct with a marker and where the node it applies to lies in the source. */
@@ -245,8 +291,8 @@ export interface Constructs {
 }
 
 /** Finds the TS Plus constructs of `source`; the formatter builds on it. */
-export function findConstructs(api: API, source: string): Promise<Constructs> {
-  return withMarkers(api, source, ({ sourceFile, toSource }, matched) => {
+export function findConstructs(api: API, source: string, features: Features): Promise<Constructs> {
+  return withMarkers(api, source, features, ({ sourceFile, toSource }, matched) => {
     const startOf = (node: Node) => toSource(node.getStart(sourceFile));
     const markers: MarkerTarget[] = [];
     for (const [node, marker] of matched) {
@@ -285,6 +331,7 @@ export function findConstructs(api: API, source: string): Promise<Constructs> {
 async function withMarkers<T>(
   api: API,
   source: string,
+  features: Features,
   use: (parsed: Parsed, matched: Map<Node, Marker>) => T,
 ): Promise<T> {
   const parse = async (markers: readonly Marker[]) => {
@@ -294,7 +341,7 @@ async function withMarkers<T>(
     return { parsed, matched: matchMarkers(source, parsed, markers), retained };
   };
 
-  const candidates = findMarkerCandidates(source);
+  const candidates = findMarkerCandidates(source, features);
   let result = await parse(candidates);
   await using _first = result.retained;
 
@@ -326,7 +373,8 @@ interface Parsed {
  *   has no parameters, so the body parses as a function body;
  * - `x! catch (e: T) { ... }` becomes `x!((e: T)=>{ ... })`, a call that binds
  *   to `x!` and whose argument is the handler;
- * - `try x` becomes `void x`, a unary operator with the precedence of `await`.
+ * - `try x` becomes `void x`, a unary operator with the precedence of `await`;
+ * - `defer` is replaced with spaces, so the deferred code parses as a statement.
  *
  * Positions in the parse tree are converted back to source positions.
  */
@@ -353,6 +401,9 @@ function prepare(source: string, markers: readonly Marker[]) {
         break;
       case "try":
         edits.push({ ...marker, text: "void" });
+        break;
+      case "defer":
+        edits.push({ ...marker, text: " ".repeat(marker.end - marker.start) });
         break;
       case "catch":
         edits.push({ ...marker, text: marker.hasParameters ? "(" : "(()" });
@@ -397,6 +448,7 @@ function translate(
   source: string,
   { sourceFile, toSource }: Parsed,
   markers: ReadonlyMap<Node, Marker>,
+  features: Features,
 ): TransformResult {
   const edits: Edit[] = [];
   const diagnostics: ContentMapperDiagnostic[] = [];
@@ -439,6 +491,24 @@ function translate(
 
   const visit = (node: Node, context: Context | undefined): void => {
     const marker = markers.get(node);
+    if (isBlock(node) && node.statements.some((statement) => isDeferred(statement))) {
+      visitBlockWithDefers(node, context);
+      return;
+    }
+    if (marker?.kind === "defer") {
+      // Not a statement of a block: it runs at once.
+      report(
+        isSourceFile(node.parent) ? LanguageError.DeferAtTopLevel : LanguageError.DeferOutsideBlock,
+        marker,
+      );
+      edit(marker.start, marker.end);
+      node.forEachChild((child) => visit(child, context));
+      return;
+    }
+    if (isReturnStatement(node) && context?.kind === "effect" && (context.deferDepth ?? 0) > 0) {
+      visitDeferredReturn(node, context);
+      return;
+    }
     if (marker?.kind === "block" && isArrowFunction(node)) {
       visitBlock(node.body, marker);
       return;
@@ -475,7 +545,7 @@ function translate(
       visit(node.expression, context);
       return;
     }
-    if (isNonNullExpression(node)) {
+    if (features.has("effect") && isNonNullExpression(node)) {
       const bang = { start: endOf(node) - 1, end: endOf(node) };
       if (context === undefined) {
         report(LanguageError.UnwrapOutsideGenerator, bang);
@@ -735,6 +805,162 @@ function translate(
   const lineBreaksIn = (start: number, end: number): string =>
     "\n".repeat(source.slice(start, end).split("\n").length - 1);
 
+  const isDeferred = (node: Node) => markers.get(node)?.kind === "defer";
+
+  /** Visits the statement after `defer`, which carries the marker itself. */
+  const visitDeferred = (statement: Node, context: Context | undefined): void => {
+    if (isBlock(statement) && statement.statements.some((child) => isDeferred(child))) {
+      visitBlockWithDefers(statement, context);
+    } else statement.forEachChild((child) => visit(child, context));
+  };
+  let deferCount = 0;
+  const deferHelpers = new Set<string>();
+
+  /**
+   * A block with `defer` statements. Outside effect functions, `defer x`
+   * becomes `using __tsp_defer0 = __tsp_defer(() => { x })`, and with `await`
+   * in `x`, `await using` of an async function. In an effect function, where
+   * `finally` and `using` do not run on failure or interruption, the rest of
+   * the block from the first `defer` runs in `Effect.scoped(Effect.gen(...))`,
+   * and each `defer x` becomes `yield* Effect.addFinalizer(...)`.
+   */
+  const visitBlockWithDefers = (
+    block: Node & { statements: readonly Node[] },
+    context: Context | undefined,
+  ): void => {
+    if (context?.kind === "module") {
+      for (const statement of block.statements) {
+        const marker = markers.get(statement);
+        if (marker?.kind === "defer") {
+          report(LanguageError.DeferInGenBlock, marker);
+          edit(marker.start, marker.end);
+          visitDeferred(statement, context);
+        } else visit(statement, context);
+      }
+      return;
+    }
+    if (context?.kind !== "effect") {
+      for (const statement of block.statements) {
+        const marker = markers.get(statement);
+        if (marker?.kind === "defer") emitUsing(statement, marker);
+        else visit(statement, context);
+      }
+      return;
+    }
+
+    const effect = effectModule();
+    const isBody = block.parent !== undefined && FUNCTION_KINDS.has(block.parent.kind);
+    const depth = context.deferDepth ?? 0;
+    const inner: Context = { kind: "effect", deferDepth: isBody ? depth : depth + 1 };
+    const result = `__tsp_result${deferCount++}`;
+    let opened = false;
+    for (const statement of block.statements) {
+      const marker = markers.get(statement);
+      if (marker?.kind !== "defer") {
+        visit(statement, opened ? inner : context);
+        if (opened && !isBody) checkExits(statement, LanguageError.DeferJump, false);
+        continue;
+      }
+      const open: Piece[] = opened
+        ? []
+        : [
+            isBody ? "return yield* " : `const ${result} = yield* `,
+            effect,
+            ".scoped(",
+            effect,
+            ".gen(function* () { ",
+          ];
+      opened = true;
+      edit(
+        marker.start,
+        marker.end,
+        ...open,
+        "yield* ",
+        effect,
+        ".addFinalizer(() => ",
+        effect,
+        ".gen(function* () {",
+      );
+      visitDeferred(statement, { kind: "effect" });
+      checkExits(statement, LanguageError.DeferExit, true);
+      edit(endOf(statement), endOf(statement), " }));");
+    }
+    const close = endOf(block) - 1;
+    const value = depth > 0 ? `{ value: ${result}.value }` : `${result}.value`;
+    edit(close, close, isBody ? "})); " : `})); if (${result} !== undefined) return ${value}; `);
+  };
+
+  /** `return x` in the nested effect of a block with `defer` becomes `return { value: x }`. */
+  const visitDeferredReturn = (node: Node & { expression?: Node }, context: Context): void => {
+    const expression = node.expression;
+    if (expression === undefined) {
+      const keywordEnd = startOf(node) + "return".length;
+      edit(keywordEnd, keywordEnd, " { value: undefined }");
+      return;
+    }
+    edit(startOf(expression), startOf(expression), "{ value: ");
+    visit(expression, context);
+    edit(endOf(expression), endOf(expression), " }");
+  };
+
+  /** `defer x` outside effect functions becomes a `using` declaration. */
+  const emitUsing = (statement: Node, marker: Marker): void => {
+    const isAsync = containsAwait(statement);
+    const helper = isAsync ? DEFER_ASYNC : DEFER;
+    deferHelpers.add(helper);
+    const name = `__tsp_defer${deferCount++}`;
+    edit(
+      marker.start,
+      marker.end,
+      isAsync
+        ? `await using ${name} = ${helper}(async () => {`
+        : `using ${name} = ${helper}(() => {`,
+    );
+    // Deferred code runs in its own function, outside any generator.
+    visitDeferred(statement, undefined);
+    checkExits(statement, LanguageError.DeferExit, true);
+    edit(endOf(statement), endOf(statement), " });");
+  };
+
+  /**
+   * Reports `break` and `continue`, and `return` if `includeReturn`, that
+   * leave `node`. Nested functions and classes are not searched.
+   */
+  const checkExits = (node: Node, error: LanguageError, includeReturn: boolean): void => {
+    const walk = (
+      current: Node,
+      loops: number,
+      switches: number,
+      labels: ReadonlySet<string>,
+    ): void => {
+      if (FUNCTION_KINDS.has(current.kind) || SCOPE_KINDS.has(current.kind)) return;
+      if (isReturnStatement(current) && includeReturn) report(error, rangeOf(current));
+      if (isBreakStatement(current) || isContinueStatement(current)) {
+        const label = current.label?.text;
+        const inside =
+          label !== undefined
+            ? labels.has(label)
+            : isBreakStatement(current)
+              ? loops + switches > 0
+              : loops > 0;
+        if (!inside) report(error, rangeOf(current));
+      }
+      const isLoop = LOOP_KINDS.has(current.kind);
+      const nextLabels = isLabeledStatement(current)
+        ? new Set([...labels, current.label.text])
+        : labels;
+      current.forEachChild((child) =>
+        walk(
+          child,
+          loops + (isLoop ? 1 : 0),
+          switches + (isSwitchStatement(current) ? 1 : 0),
+          nextLabels,
+        ),
+      );
+    };
+    walk(node, 0, 0, new Set());
+  };
+
   const visitFunction = (node: Node, marker: FunctionMarker | undefined): void => {
     const body = (node as { body?: Node }).body;
     const isGenerator = (node as { asteriskToken?: Node }).asteriskToken !== undefined;
@@ -842,8 +1068,48 @@ function translate(
   if (usesTry) {
     imports.add(`Effect as ${EFFECT}`).add(`Cause as ${CAUSE}`).add(`Predicate as ${PREDICATE}`);
   }
-  return generate(source, edits, diagnostics, [...imports], usesTry ? TRY_HELPER : "");
+  const helpers = [
+    usesTry ? TRY_HELPER : "",
+    ...[...deferHelpers].map((name) => DEFER_HELPERS[name]),
+  ];
+  return generate(source, edits, diagnostics, [...imports], helpers.join(""));
 }
+
+const LOOP_KINDS: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.ForStatement,
+  SyntaxKind.ForInStatement,
+  SyntaxKind.ForOfStatement,
+  SyntaxKind.WhileStatement,
+  SyntaxKind.DoStatement,
+]);
+
+/** Whether `node` awaits, outside nested functions. */
+function containsAwait(node: Node): boolean {
+  if (FUNCTION_KINDS.has(node.kind) || SCOPE_KINDS.has(node.kind)) return false;
+  if (isAwaitExpression(node)) return true;
+  let found = false;
+  node.forEachChild((child) => {
+    found ||= containsAwait(child);
+  });
+  return found;
+}
+
+const DEFER = "__tsp_defer";
+const DEFER_ASYNC = "__tsp_deferAsync";
+
+/** Disposables that run deferred code. */
+const DEFER_HELPERS: Record<string, string> = {
+  [DEFER]: `
+function ${DEFER}(run: () => unknown): Disposable {
+  return { [Symbol.dispose]: () => void run() };
+}
+`,
+  [DEFER_ASYNC]: `
+function ${DEFER_ASYNC}(run: () => Promise<unknown>): AsyncDisposable {
+  return { [Symbol.asyncDispose]: async () => void (await run()) };
+}
+`,
+};
 
 /** Whether calls of functions imported from `module` may throw. */
 function throwsByDefault(module: string): boolean {
@@ -897,8 +1163,9 @@ function modifiers(node: Node): readonly Node[] {
  * statement. All keywords are contextual, so candidates are verified against
  * the parse tree.
  */
-function findMarkerCandidates(source: string): Marker[] {
+function findMarkerCandidates(source: string, features: Features): Marker[] {
   const tokens = tokenize(source);
+  const effect = features.has("effect");
   const candidates: Marker[] = [];
   // Arguments of a marker are ordinary expressions, not markers.
   let argumentsEnd = -1;
@@ -907,6 +1174,14 @@ function findMarkerCandidates(source: string): Marker[] {
   const catchCloses = new Set<number>();
 
   for (let index = 0; index < tokens.length; index++) {
+    if (features.has("defer")) {
+      const deferMarker = deferMarkerAt(tokens, index);
+      if (deferMarker !== undefined) {
+        candidates.push(deferMarker);
+        continue;
+      }
+    }
+    if (!effect) continue;
     const catchMarker = catchMarkerAt(tokens, index, catchCloses);
     if (catchMarker !== undefined) {
       candidates.push(catchMarker);
@@ -968,6 +1243,53 @@ function findMarkerCandidates(source: string): Marker[] {
     if (args !== undefined) argumentsEnd = args.end;
   }
   return candidates;
+}
+
+/** Tokens after which a statement can start. */
+const STATEMENT_START_AFTER: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.SemicolonToken,
+  SyntaxKind.OpenBraceToken,
+  SyntaxKind.CloseBraceToken,
+  SyntaxKind.CloseParenToken,
+  SyntaxKind.ColonToken,
+  SyntaxKind.ElseKeyword,
+  SyntaxKind.DoKeyword,
+]);
+
+/** Tokens that can start deferred code; `defer (x)` stays a call of `defer`. */
+const DEFERRED_START: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.OpenBraceToken,
+  SyntaxKind.Identifier,
+  SyntaxKind.AwaitKeyword,
+  SyntaxKind.NewKeyword,
+  SyntaxKind.ThisKeyword,
+  SyntaxKind.SuperKeyword,
+  SyntaxKind.VoidKeyword,
+  SyntaxKind.DeleteKeyword,
+  SyntaxKind.TypeOfKeyword,
+]);
+
+/** Matches `defer` at the start of a statement, followed by code on the same line. */
+function deferMarkerAt(tokens: readonly Token[], index: number): DeferMarker | undefined {
+  const keyword = tokens[index];
+  const previous = tokens[index - 1];
+  const next = tokens[index + 1];
+  if (
+    // TypeScript 7 scans `defer` as a keyword, for `import defer`.
+    (keyword?.kind !== SyntaxKind.Identifier && keyword?.kind !== SyntaxKind.DeferKeyword) ||
+    keyword.value !== "defer" ||
+    !(
+      previous === undefined ||
+      keyword.lineBreakBefore ||
+      STATEMENT_START_AFTER.has(previous.kind)
+    ) ||
+    next === undefined ||
+    next.lineBreakBefore ||
+    !DEFERRED_START.has(next.kind)
+  ) {
+    return undefined;
+  }
+  return { kind: "defer", start: keyword.start, end: keyword.end, next: next.start };
 }
 
 /** Matches `catch (params) {` or `catch {` after an expression or another clause. */
@@ -1103,6 +1425,8 @@ function anchorOf(marker: Marker): number {
       return marker.open;
     case "try":
       return marker.start;
+    case "defer":
+      return marker.next;
   }
 }
 
@@ -1129,6 +1453,9 @@ function nodeAnchors(
     return [{ kind: "declaration", position: startOf(node.name) }];
   }
   if (isVoidExpression(node)) return [{ kind: "try", position: startOf(node) }];
+  if (isExpressionStatement(node) || isBlock(node)) {
+    return [{ kind: "defer", position: startOf(node) }];
+  }
   if (isMethodDeclaration(node)) {
     return [{ kind: "function", position: startOf(asyncModifier ?? node.name) }];
   }

@@ -128,6 +128,17 @@ describe("formatter", () => {
     ]);
   });
 
+  test("formats defer", async () => {
+    const result = await formatWith(
+      "function f(){\n  defer   console.log('world')\n  defer {log()}\n  defer(1)\n}\n",
+      new Set(["defer"]),
+    );
+    expect(result).toEqual({
+      code: 'function f() {\n  defer console.log("world");\n  defer {\n    log();\n  }\n  defer(1);\n}\n',
+      errors: [],
+    });
+  });
+
   test("leaves identifiers with the names of keywords alone", async () => {
     expect(
       await formatLines([
@@ -172,10 +183,11 @@ describe("formatter", () => {
       "examples/todo/store.tsp",
       "tests/fixtures/valid/catch.tsp",
       "tests/fixtures/invalid/errors.tsp",
+      "tests/fixtures/defer/main.tsp",
     ];
     for (const file of files) {
       const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
-      expect((await format(source)).code, file).toBe(source);
+      expect((await formatWith(source, new Set(["effect", "defer"]))).code, file).toBe(source);
     }
   });
 

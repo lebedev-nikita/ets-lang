@@ -10,6 +10,7 @@
     { "include": "#block" },
     { "include": "#catch" },
     { "include": "#try" },
+    { "include": "#defer" },
     { "include": "#marker" }
   ],
   "repository": {
@@ -75,6 +76,23 @@
       "comment": "try x: an effect from code that throws; try { ... } stays a statement",
       "match": "(?<![$\\w.])try\\b(?!\\s*\\{)",
       "name": "keyword.control.trycatch.ts"
+    },
+    "defer": {
+      "comment": "defer x or defer { ... } at the start of a statement; defer(x) stays a call",
+      "begin": "(?<![$\\w.])(defer)(?=\\s+(?:\\{|[A-Za-z_$]))",
+      "beginCaptures": { "1": { "name": "keyword.control.flow.tsplus" } },
+      "end": "(?<=\\})|(?=[;\\n])|(?<=;)",
+      "patterns": [
+        {
+          "begin": "\\{",
+          "beginCaptures": { "0": { "name": "punctuation.definition.block.ts" } },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.definition.block.ts" } },
+          "name": "meta.block.ts",
+          "patterns": [{ "include": "source.ts#statements" }]
+        },
+        { "include": "source.ts#expression" }
+      ]
     },
     "marker": {
       "comment": "effect or gen(M) before a function, a method or an arrow function",

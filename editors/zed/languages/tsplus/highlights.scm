@@ -255,6 +255,7 @@
   "error"
   "service"
   "layer"
+  "defer"
 ] @keyword
 
 (non_null_expression "!" @keyword)

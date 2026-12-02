@@ -350,7 +350,7 @@ Each feature can be enabled with or without any other. To keep combinations work
 
 The translator and the formatter apply only the enabled features. Editor grammars cannot read tsconfig, so they highlight the syntax of every feature; keywords stay contextual, so code where they are ordinary identifiers is highlighted as TypeScript.
 
-Status: accepted. With one feature, the translator applies `effect` or nothing; it becomes a pipeline of feature passes over one parse tree with the second feature.
+Status: implemented for `effect` and `defer`. One translator parses the source once and applies the rules of the enabled features; markers of disabled features are not recognized. Tests cover each feature alone and both together.
 
 ### 24. Syntax that features take over is reserved
 
@@ -363,11 +363,9 @@ Syntax that is invalid TypeScript, such as `defer x` or `mut` before a parameter
 
 Status: implemented.
 
-## Candidate features
+### 25. `defer` runs code on exit from its block
 
-Proposals that need design before they become decisions.
-
-### `defer`
+The `defer` feature adds a statement that runs code when the enclosing block exits, normally or by an exception:
 
 ```tsplus
 function abc() {
@@ -378,9 +376,22 @@ function abc() {
 }
 ```
 
-`defer` followed by a statement or a block runs it on exit, normally or by an exception; several `defer`s run in reverse order, so `abc` prints `hello`, then `world`. It can translate to `try`/`finally`. In an effect function, `defer` with `!` inside would add an effectful finalizer, which runs on interruption too, since `Effect.gen` closes the generator. `defer x` is invalid TypeScript, so it does not conflict with a variable named `defer`; `defer (x)` is a call. `defer` runs on exit from its block, as in Swift and Zig, rather than from its function, as in Go: a `defer` in a loop body runs at the end of each iteration, and TypeScript's `using` declarations also end with their block. Go ties `defer` to functions because of `panic`/`recover` and named results, which TypeScript does not have; a conditional cleanup is written as `defer { if (file) file.close() }`.
+- `defer` is followed by an expression statement or a block. Several `defer`s in a block run in reverse order, so `abc` prints `hello`, then `world`.
+- It runs on exit from its block, as in Swift and Zig, rather than from its function, as in Go: a `defer` in a loop body runs at the end of each iteration, and TypeScript's `using` declarations also end with their block. Go ties `defer` to functions because of `panic`/`recover` and named results, which TypeScript does not have; a conditional cleanup is written as `defer { if (file) file.close() }`.
+- `defer` must be a statement directly in a block, not at the top level of a module and not as the body of `if` or a loop. Deferred code cannot leave with `return`, `break` or `continue`, as in Swift and Zig.
+- `defer x` is invalid TypeScript, so a variable named `defer` keeps working; `defer (x)` and `defer(x)` are calls. `defer` is recognized only at the start of a statement and before code on the same line.
 
-In `Effect.gen`, a `finally` block runs only when the generator returns: Effect 4 does not resume the generator after a failure or an interruption, so neither `finally` nor code after `yield*` runs then. `defer` in an effect function therefore cannot translate to `try`/`finally`; it needs an Effect finalizer around the rest of the block.
+Outside effect functions, `defer x` becomes `using __tsp_defer0 = __tsp_defer(() => { x })`, and `defer` with `await` in an async function becomes `await using`. The runtime then provides the order, the scope and the errors: when both the block and the deferred code throw, the error is a `SuppressedError` that keeps both, unlike `finally`, which loses the first.
+
+In `Effect.gen`, `finally` and `using` run only when the generator returns: Effect 4 does not resume the generator after a failure or an interruption. In an effect function, effect block or layer, the rest of a block from its first `defer` therefore runs in `Effect.scoped(Effect.gen(...))`, and each `defer x` becomes `yield* Effect.addFinalizer(() => Effect.gen(function* () { x }))`, which runs on success, failure and interruption. Deferred code there can unwrap effects with `!`, but cannot fail with a typed error, since finalizers cannot fail. In a block that is not a function body, `return` returns from the nested effect and the result is passed on, and `break` and `continue` cannot leave such a block. `defer` is a language error in `gen(M)` blocks, whose generators are abandoned in the same way.
+
+`tsplus-fmt` formats `defer x` as a labeled statement whose label is as wide as `defer`.
+
+Status: implemented.
+
+## Candidate features
+
+Proposals that need design before they become decisions.
 
 ### `_` lambdas
 

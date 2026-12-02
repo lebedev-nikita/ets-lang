@@ -23,6 +23,10 @@ describe("tsc --runExternalCode", () => {
     ]);
   });
 
+  test("type-checks defer in ordinary and effect functions", () => {
+    expect(checkFixture("defer")).toEqual([]);
+  });
+
   test("reports unknown features in tsconfig.json", () => {
     // `"features": ["effect", "pipes"]`; `effect` still applies.
     expect(checkFixture("options")).toEqual([
