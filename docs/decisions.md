@@ -378,7 +378,9 @@ function abc() {
 }
 ```
 
-`defer` followed by a statement or a block runs it on exit, normally or by an exception; several `defer`s run in reverse order, so `abc` prints `hello`, then `world`. It can translate to `try`/`finally`. In an effect function, `defer` with `!` inside would add an effectful finalizer, which runs on interruption too, since `Effect.gen` closes the generator. `defer x` is invalid TypeScript, so it does not conflict with a variable named `defer`; `defer (x)` is a call. Open question: whether `defer` runs on exit from its block, as in Swift and Zig, or from its function, as in Go.
+`defer` followed by a statement or a block runs it on exit, normally or by an exception; several `defer`s run in reverse order, so `abc` prints `hello`, then `world`. It can translate to `try`/`finally`. In an effect function, `defer` with `!` inside would add an effectful finalizer, which runs on interruption too, since `Effect.gen` closes the generator. `defer x` is invalid TypeScript, so it does not conflict with a variable named `defer`; `defer (x)` is a call. `defer` runs on exit from its block, as in Swift and Zig, rather than from its function, as in Go: a `defer` in a loop body runs at the end of each iteration, and TypeScript's `using` declarations also end with their block. Go ties `defer` to functions because of `panic`/`recover` and named results, which TypeScript does not have; a conditional cleanup is written as `defer { if (file) file.close() }`.
+
+In `Effect.gen`, a `finally` block runs only when the generator returns: Effect 4 does not resume the generator after a failure or an interruption, so neither `finally` nor code after `yield*` runs then. `defer` in an effect function therefore cannot translate to `try`/`finally`; it needs an Effect finalizer around the rest of the block.
 
 ### `_` lambdas
 
