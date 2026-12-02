@@ -7,12 +7,13 @@ import {
 } from "@jridgewell/gen-mapping";
 import { type ContentMapperDiagnostic, SpanMapKind } from "ts-content-mapper";
 import { API } from "typescript/async";
+import { loadFeatures } from "./features.ts";
 import { createTransformer, type Transformer } from "./transform.ts";
 
 export interface CompileResult {
   /** TypeScript code; types still need to be stripped before running it. */
   readonly code: string;
-  /** Source map from `code` back to the `.ets` source. */
+  /** Source map from `code` back to the `.tsp` source. */
   readonly map: EncodedSourceMap;
   /** Language errors; the code should not run when there are any. */
   readonly diagnostics: readonly ContentMapperDiagnostic[];
@@ -27,7 +28,8 @@ export interface Compiler {
 }
 
 /**
- * Creates a compiler from `.ets` to TypeScript for build tools and runtimes.
+ * Creates a compiler from `.tsp` to TypeScript for build tools and runtimes.
+ * Features come from the nearest tsconfig.json of each file.
  *
  * The TypeScript process that parses source is started on demand and stopped
  * after `idleMs` without compilations, so it does not keep a program alive.
@@ -52,7 +54,8 @@ export function createCompiler({ idleMs = 100 }: { idleMs?: number } = {}): Comp
         const api = new API();
         current = { api, transform: createTransformer(api) };
       }
-      const { text, mappings = [], diagnostics = [] } = await current.transform(source);
+      const features = await loadFeatures(current.api, fileName);
+      const { text, mappings = [], diagnostics = [] } = await current.transform(source, features);
       return { code: text, map: sourceMap(fileName, source, text, mappings), diagnostics };
     } finally {
       active--;
@@ -132,14 +135,14 @@ function lineColumn(text: string): (offset: number) => [line: number, column: nu
   };
 }
 
-/** Formats a language error as `file:line:column - ets<code>: message`. */
+/** Formats a language error as `file:line:column - tsplus<code>: message`. */
 export function formatDiagnostic(
   fileName: string,
   source: string,
   { start, code, messageText }: ContentMapperDiagnostic,
 ): string {
   const [line, column] = lineColumn(source)(start);
-  return `${fileName}:${line + 1}:${column + 1} - ets${code}: ${messageText}`;
+  return `${fileName}:${line + 1}:${column + 1} - tsplus${code}: ${messageText}`;
 }
 
 /** Appends a source map as an inline `sourceMappingURL` comment. */

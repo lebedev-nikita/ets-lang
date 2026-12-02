@@ -1,5 +1,5 @@
 import { Effect, Layer } from "effect";
-import { getUser, Users } from "./users.ets";
+import { getUser, Users } from "./users.tsp";
 
 const UsersLive = Layer.succeed(Users)({
   find: (id) => Effect.succeed(id === 1 ? { id, name: "Ada" } : undefined),

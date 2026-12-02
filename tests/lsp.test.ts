@@ -15,7 +15,7 @@ const invalid = join(root, "tests", "fixtures", "invalid");
 
 /**
  * A TypeScript 7.1 language server session, as editors start it: `tsc`
- * directly, or through `ets-lsp`.
+ * directly, or through `tsplus-lsp`.
  */
 async function startServer(folder: string, command = "tsc"): Promise<MessageConnection> {
   const args =
@@ -49,7 +49,7 @@ async function open(connection: MessageConnection, path: string) {
   const text = readFileSync(path, "utf8");
   const uri = `file://${path}`;
   await connection.sendNotification("textDocument/didOpen", {
-    textDocument: { uri, languageId: "ets", version: 1, text },
+    textDocument: { uri, languageId: "tsplus", version: 1, text },
   });
   const at = (needle: string, offset = 0) => {
     const lines = text.slice(0, text.indexOf(needle) + offset).split("\n");
@@ -72,8 +72,8 @@ describe("TypeScript language server with the content mapper", () => {
     connection.dispose();
   });
 
-  test("shows types inferred through ETS syntax", async () => {
-    const { at } = await open(connection, join(todo, "store.ets"));
+  test("shows types inferred through TS Plus syntax", async () => {
+    const { at } = await open(connection, join(todo, "store.tsp"));
     const hover = await connection.sendRequest<{ contents: { value: string } }>(
       "textDocument/hover",
       at("effect add(title)", "effect add(".length),
@@ -81,19 +81,19 @@ describe("TypeScript language server with the content mapper", () => {
     expect(hover.contents.value).toContain("title: string");
   });
 
-  test("goes to declarations in other .ets files", async () => {
-    const { at } = await open(connection, join(todo, "store.ets"));
+  test("goes to declarations in other .tsp files", async () => {
+    const { at } = await open(connection, join(todo, "store.tsp"));
     const [definition] = await connection.sendRequest<
       { uri: string; range: { start: { line: number } } }[]
     >("textDocument/definition", at("new TodoNotFound", "new ".length));
-    expect(definition?.uri).toBe(`file://${join(todo, "todo.ets")}`);
+    expect(definition?.uri).toBe(`file://${join(todo, "todo.tsp")}`);
     expect(
-      readFileSync(join(todo, "todo.ets"), "utf8").split("\n")[definition?.range.start.line ?? 0],
+      readFileSync(join(todo, "todo.tsp"), "utf8").split("\n")[definition?.range.start.line ?? 0],
     ).toContain("error TodoNotFound");
   });
 
-  test("does not format .ets through the generated code", async () => {
-    const { uri } = await open(connection, join(todo, "main.ets"));
+  test("does not format .tsp through the generated code", async () => {
+    const { uri } = await open(connection, join(todo, "main.tsp"));
     const edits = await connection.sendRequest<unknown[] | null>("textDocument/formatting", {
       textDocument: { uri },
       options: { tabSize: 2, insertSpaces: true },
@@ -105,7 +105,7 @@ describe("TypeScript language server with the content mapper", () => {
 test("reports language errors as diagnostics", async () => {
   const connection = await startServer(invalid);
   try {
-    const { uri } = await open(connection, join(invalid, "errors.ets"));
+    const { uri } = await open(connection, join(invalid, "errors.tsp"));
     const report = await connection.sendRequest<{ items: { code: number }[] }>(
       "textDocument/diagnostic",
       {
@@ -122,18 +122,16 @@ test("reports language errors as diagnostics", async () => {
   }
 });
 
-test("ets-lsp shows types in .ets files outside any tsconfig", async () => {
+test("tsplus-lsp shows types in .tsp files outside any tsconfig, as plain TypeScript", async () => {
   const folder = join(root, "tests", "fixtures", "inferred");
-  const connection = await startServer(folder, "ets-lsp");
+  const connection = await startServer(folder, "tsplus-lsp");
   try {
-    const { at } = await open(connection, join(folder, "scratch.ets"));
+    const { at } = await open(connection, join(folder, "scratch.tsp"));
     const hover = await connection.sendRequest<{ contents: { value: string } } | null>(
       "textDocument/hover",
       at("const value", "const ".length),
     );
-    expect(hover?.contents.value).toContain(
-      "const value: __ets_Effect.Effect<number, never, never>",
-    );
+    expect(hover?.contents.value).toContain("const value: number[]");
   } finally {
     await connection.sendRequest("shutdown");
     await connection.sendNotification("exit");

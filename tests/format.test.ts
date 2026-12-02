@@ -6,7 +6,9 @@ import { afterAll, describe, expect, test } from "vite-plus/test";
 import { createFormatter } from "../src/format.ts";
 
 const api = new API();
-const format = createFormatter(api);
+const formatWith = createFormatter(api);
+/** Formats with the `effect` feature, which these tests cover. */
+const format = (source: string, options = {}) => formatWith(source, new Set(["effect"]), options);
 afterAll(() => api.close());
 
 /** Formats lines of source and returns the lines of the result. */
@@ -126,6 +128,17 @@ describe("formatter", () => {
     ]);
   });
 
+  test("formats defer", async () => {
+    const result = await formatWith(
+      "function f(){\n  defer   console.log('world')\n  defer {log()}\n  defer(1)\n}\n",
+      new Set(["defer"]),
+    );
+    expect(result).toEqual({
+      code: 'function f() {\n  defer console.log("world");\n  defer {\n    log();\n  }\n  defer(1);\n}\n',
+      errors: [],
+    });
+  });
+
   test("leaves identifiers with the names of keywords alone", async () => {
     expect(
       await formatLines([
@@ -150,7 +163,7 @@ describe("formatter", () => {
     ).toEqual(["error NotFound { id: number }", "effect function f() {", "  return 'a'", "}"]);
   });
 
-  test("wraps lines at the width of the ETS-Lang syntax", async () => {
+  test("wraps lines at the width of the TS Plus syntax", async () => {
     const line = `layer(TodoStore) TodoStoreFile(path: string, options: Options, logger: Logger) {}`;
     expect(await formatLines([line], { printWidth: line.length })).toEqual([line]);
     expect(await formatLines([line], { printWidth: line.length - 1 })).toEqual([
@@ -164,16 +177,17 @@ describe("formatter", () => {
 
   test("keeps the source of the repository formatted and formatting idempotent", async () => {
     const files = [
-      "examples/hello/main.ets",
-      "examples/hello/users.ets",
-      "examples/todo/main.ets",
-      "examples/todo/store.ets",
-      "tests/fixtures/valid/catch.ets",
-      "tests/fixtures/invalid/errors.ets",
+      "examples/hello/main.tsp",
+      "examples/hello/users.tsp",
+      "examples/todo/main.tsp",
+      "examples/todo/store.tsp",
+      "tests/fixtures/valid/catch.tsp",
+      "tests/fixtures/invalid/errors.tsp",
+      "tests/fixtures/defer/main.tsp",
     ];
     for (const file of files) {
       const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
-      expect((await format(source)).code, file).toBe(source);
+      expect((await formatWith(source, new Set(["effect", "defer"]))).code, file).toBe(source);
     }
   });
 
@@ -184,11 +198,11 @@ describe("formatter", () => {
     expect(result.errors).not.toEqual([]);
   });
 
-  test("ets-fmt formats standard input for editors", () => {
+  test("tsplus-fmt formats standard input for editors", () => {
     const root = join(import.meta.dirname, "..");
     const result = spawnSync(
       process.execPath,
-      ["src/+fmt.ts", "--stdin-filepath", "examples/new.ets"],
+      ["src/+fmt.ts", "--stdin-filepath", "examples/todo/new.tsp"],
       { cwd: root, input: "effect function f(){return 1}", encoding: "utf8" },
     );
     expect(result.stderr).toBe("");

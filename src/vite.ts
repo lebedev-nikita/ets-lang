@@ -1,15 +1,15 @@
 import { type Plugin, transformWithOxc } from "vite";
 import { createCompiler, formatDiagnostic } from "./compile.ts";
 
-/** Vite plugin that compiles `.ets` files for development, builds and tests. */
-export function ets(): Plugin {
+/** Vite plugin that compiles `.tsp` files for development, builds and tests. */
+export function tsplus(): Plugin {
   const compiler = createCompiler();
   return {
-    name: "ets-lang",
+    name: "tsplus",
     enforce: "pre",
     async transform(source, id) {
       const fileName = id.split("?", 1)[0] ?? id;
-      if (!fileName.endsWith(".ets")) return undefined;
+      if (!fileName.endsWith(".tsp")) return undefined;
 
       const { code, map, diagnostics } = await compiler.compile(source, fileName);
       const [first] = diagnostics;

@@ -1,6 +1,6 @@
-// Formats `.ets` source with oxfmt.
+// Formats `.tsp` source with oxfmt.
 //
-// oxfmt formats only the languages it knows, so ETS-Lang constructs are first
+// oxfmt formats only the languages it knows, so TS Plus constructs are first
 // encoded as TypeScript that oxfmt lays out the same way, and decoded after
 // formatting. Each encoded construct carries an identifier made of a prefix
 // character that does not occur in the source and the index of the construct,
@@ -14,7 +14,8 @@
 // - `x! catch (e: T) { ... }` becomes `x!((ɵ0, e: T) => { ... })`;
 // - `error Name { ... }` becomes `type ɵ0Name = { ... }`;
 // - `layer(S) Name(params) { ... }` becomes `function ɵ0ɵɵName(params) { ... }`;
-// - `try x` becomes `void x`; `void` expressions are told apart by their order.
+// - `try x` becomes `void x`; `void` expressions are told apart by their order;
+// - `defer x` becomes `ɵ0ɵɵ: x`, a labeled statement.
 //
 // Marker arguments, such as `"span"` in `effect("span")`, are kept as written.
 import { type FormatConfig, format as oxfmt } from "oxfmt";
@@ -23,13 +24,15 @@ import {
   isArrowFunction,
   isCallExpression,
   isIdentifier,
+  isLabeledStatement,
   isParameterDeclaration,
   isParenthesizedExpression,
   isTypeAliasDeclaration,
   isVoidExpression,
 } from "typescript/ast/is";
 import type { API } from "typescript/async";
-import { type Constructs, findConstructs, type Range } from "./transform.ts";
+import { type Constructs, findConstructs, type Range } from "./translate.ts";
+import type { Features } from "./features.ts";
 
 export type { FormatConfig };
 
@@ -40,14 +43,18 @@ export interface FormatResult {
   readonly errors: readonly string[];
 }
 
-/** Formats `.ets` source; see {@link createFormatter}. */
-export type Formatter = (source: string, options?: FormatConfig) => Promise<FormatResult>;
+/** Formats `.tsp` source with the enabled features; see {@link createFormatter}. */
+export type Formatter = (
+  source: string,
+  features: Features,
+  options?: FormatConfig,
+) => Promise<FormatResult>;
 
 /** How an encoded construct is restored. */
 type Entry =
   | { readonly kind: "function"; readonly marker: string; readonly anonymous: boolean }
   | { readonly kind: "method" | "arrow" | "block"; readonly marker: string }
-  | { readonly kind: "catch" }
+  | { readonly kind: "catch" | "defer" }
   | { readonly kind: "declaration"; readonly marker: string }
   | { readonly kind: "layer"; readonly marker: string; readonly hasParameters: boolean };
 
@@ -59,23 +66,30 @@ interface Replacement extends Range {
 const PREFIXES = ["ɵ", "ʘ", "ǂ"];
 
 /**
- * Creates a formatter for `.ets` source that formats with oxfmt, so `.ets`
- * files get the same style as TypeScript files. `api` parses source text.
+ * Creates a formatter for `.tsp` source that formats with oxfmt, so `.tsp`
+ * files get the same style as TypeScript files. Source without enabled
+ * features is formatted as TypeScript. `api` parses source text.
  */
 export function createFormatter(api: API): Formatter {
-  return async (source, options = {}) => {
+  return async (source, features, options = {}) => {
+    if (features.size === 0) {
+      const formatted = await oxfmt("source.ts", source, options);
+      return formatted.errors.length > 0
+        ? { code: source, errors: formatted.errors.map((error) => error.message) }
+        : { code: formatted.code, errors: [] };
+    }
     const prefix = PREFIXES.find((candidate) => !source.includes(candidate));
     if (prefix === undefined) {
       return { code: source, errors: [`The source contains all of ${PREFIXES.join(" ")}`] };
     }
-    const encoded = encode(source, await findConstructs(api, source), prefix);
+    const encoded = encode(source, await findConstructs(api, source, features), prefix);
     const formatted = await oxfmt("source.ts", encoded.text, options);
     if (formatted.errors.length > 0) {
       return { code: source, errors: formatted.errors.map((error) => error.message) };
     }
     const code = await decode(api, formatted.code, encoded.entries, encoded.tries, prefix);
     if (code.includes(prefix)) {
-      return { code: source, errors: ["An ETS-Lang construct could not be restored"] };
+      return { code: source, errors: ["A TS Plus construct could not be restored"] };
     }
     return { code, errors: [] };
   };
@@ -172,6 +186,11 @@ function encode(source: string, { markers, voids }: Constructs, prefix: string) 
         replace(marker.start, marker.end, "void");
         tries.add(marker.start);
         break;
+      case "defer":
+        // A label of the deferred statement, as wide as `defer`.
+        replace(marker.start, marker.end, `${nextId(marker.end - marker.start - 1)}:`);
+        entries.push({ kind: "defer" });
+        break;
     }
   }
   return {
@@ -188,7 +207,7 @@ async function decode(
   tries: readonly boolean[],
   prefix: string,
 ): Promise<string> {
-  await using retained = await api.createSourceFile("/ets/formatted.ts", text);
+  await using retained = await api.createSourceFile("/tsplus/formatted.ts", text);
   const sourceFile = retained.sourceFile;
   const replacements: Replacement[] = [];
   const replace = (start: number, end: number, replacement: string) => {
@@ -250,6 +269,9 @@ function restore(
       if (!entry.hasParameters) replace(id.end, startOf(body), " ");
       return;
     }
+    case "defer":
+      if (isLabeledStatement(parent)) replace(startOf(id), startOf(parent.statement), "defer ");
+      return;
     case "declaration": {
       const keyword = child(parent, SyntaxKind.TypeKeyword);
       if (!isTypeAliasDeclaration(parent) || keyword === undefined) return;

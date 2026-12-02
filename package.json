@@ -1,12 +1,12 @@
 {
-  "name": "ets-lang",
+  "name": "tsplus",
   "version": "0.0.0",
   "private": true,
   "description": "A TypeScript dialect with first-class syntax for Effect.",
   "license": "MIT",
   "bin": {
-    "ets-fmt": "./src/+fmt.ts",
-    "ets-lsp": "./src/+lsp.ts"
+    "tsplus-fmt": "./src/+fmt.ts",
+    "tsplus-lsp": "./src/+lsp.ts"
   },
   "type": "module",
   "exports": {

@@ -1,20 +1,20 @@
-//! Zed support for ETS-Lang: `.ets` files are checked by the TypeScript 7.1
-//! language server of the project, which runs the ETS-Lang content mapper.
-//! The server is started through `ets-lsp` of the ets-lang package, which also
-//! registers the content mapper for `.ets` files outside any tsconfig: Zed
+//! Zed support for TS Plus: `.tsp` files are checked by the TypeScript 7.1
+//! language server of the project, which runs the TS Plus content mapper.
+//! The server is started through `tsplus-lsp` of the tsplus package, which also
+//! registers the content mapper for `.tsp` files outside any tsconfig: Zed
 //! extensions cannot send the request that does it.
 
 use zed_extension_api::{self as zed, LanguageServerId, Result, Worktree, settings::LspSettings};
 
 /// Language server name in `extension.toml` and in the `lsp` settings.
-const SERVER: &str = "ets";
+const SERVER: &str = "tsplus";
 
-/// `ets-lsp` of the ets-lang package, relative to the package.
-const ETS_LSP: &str = "src/+lsp.ts";
+/// `tsplus-lsp` of the tsplus package, relative to the package.
+const TSPLUS_LSP: &str = "src/+lsp.ts";
 
-struct EtsExtension;
+struct TsPlusExtension;
 
-impl zed::Extension for EtsExtension {
+impl zed::Extension for TsPlusExtension {
     fn new() -> Self {
         Self
     }
@@ -26,7 +26,7 @@ impl zed::Extension for EtsExtension {
     ) -> Result<zed::Command> {
         let lsp_arguments = || vec!["--lsp".to_string(), "--stdio".to_string()];
 
-        // `lsp.ets.binary` in Zed settings overrides the server command.
+        // `lsp.tsp.binary` in Zed settings overrides the server command.
         let binary = LspSettings::for_worktree(SERVER, worktree)
             .ok()
             .and_then(|settings| settings.binary);
@@ -35,16 +35,16 @@ impl zed::Extension for EtsExtension {
             return Ok(zed::Command { command: path, args, env: Vec::new() });
         }
 
-        // The package is the worktree itself in the ets-lang repository. The
+        // The package is the worktree itself in the tsplus repository. The
         // script is not checked first: `read_text_file` does not see ignored
         // directories such as node_modules.
         let is_package = worktree
             .read_text_file("package.json")
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-            .is_some_and(|manifest| manifest["name"] == "ets-lang");
-        let package = if is_package { String::new() } else { "node_modules/ets-lang/".to_string() };
-        // Node.js of the system strips the types of `ets-lsp`; the one that Zed
+            .is_some_and(|manifest| manifest["name"] == "tsplus");
+        let package = if is_package { String::new() } else { "node_modules/tsplus/".to_string() };
+        // Node.js of the system strips the types of `tsplus-lsp`; the one that Zed
         // installs can be too old for it.
         let node = match worktree.which("node") {
             Some(node) => node,
@@ -52,7 +52,7 @@ impl zed::Extension for EtsExtension {
         };
         Ok(zed::Command {
             command: node,
-            args: vec![format!("{}/{package}{ETS_LSP}", worktree.root_path())],
+            args: vec![format!("{}/{package}{TSPLUS_LSP}", worktree.root_path())],
             env: Vec::new(),
         })
     }
@@ -63,7 +63,7 @@ impl zed::Extension for EtsExtension {
         worktree: &Worktree,
     ) -> Result<Option<serde_json::Value>> {
         // Content mappers run only with `runExternalCode`, because they execute
-        // code from the project. `lsp.ets.initialization_options` can turn it off.
+        // code from the project. `lsp.tsp.initialization_options` can turn it off.
         let mut options = serde_json::json!({ "runExternalCode": true });
         let user = LspSettings::for_worktree(SERVER, worktree)
             .ok()
@@ -75,4 +75,4 @@ impl zed::Extension for EtsExtension {
     }
 }
 
-zed::register_extension!(EtsExtension);
+zed::register_extension!(TsPlusExtension);

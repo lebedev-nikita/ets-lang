@@ -1,0 +1,18 @@
+{
+  "grammars": [
+    {
+      "name": "tsplus",
+      "camelcase": "TsPlus",
+      "scope": "source.tsplus",
+      "path": ".",
+      "file-types": ["tsp"],
+      "highlights": ["../zed/languages/tsplus/highlights.scm"]
+    }
+  ],
+  "metadata": {
+    "version": "0.0.1",
+    "license": "MIT",
+    "description": "TS Plus grammar for tree-sitter",
+    "links": { "repository": "https://github.com/lebedev-nikita/ets-lang" }
+  }
+}

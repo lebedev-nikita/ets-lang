@@ -1,4 +1,4 @@
-; Highlights for ETS-Lang.
+; Highlights for TS Plus.
 ;
 ; The JavaScript and TypeScript parts are copied from tree-sitter-javascript
 ; 0.23.1 and tree-sitter-typescript 0.23.2 (MIT License, Copyright (c) 2014
@@ -247,7 +247,7 @@
   "satisfies"
 ] @keyword
 
-; --- ETS-Lang
+; --- TS Plus
 
 [
   "effect"
@@ -255,6 +255,7 @@
   "error"
   "service"
   "layer"
+  "defer"
 ] @keyword
 
 (non_null_expression "!" @keyword)

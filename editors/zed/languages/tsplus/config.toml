@@ -1,6 +1,6 @@
-name = "ETS"
-grammar = "ets"
-path_suffixes = ["ets"]
+name = "TS Plus"
+grammar = "tsplus"
+path_suffixes = ["tsp"]
 line_comments = ["// "]
 tab_size = 2
 autoclose_before = ";:.,=}])>"

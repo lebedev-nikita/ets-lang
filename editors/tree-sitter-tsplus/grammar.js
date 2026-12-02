@@ -1,8 +1,8 @@
 /**
- * @file Tree-sitter grammar for ETS-Lang: TypeScript with first-class syntax for Effect.
+ * @file Tree-sitter grammar for TS Plus: TypeScript with optional syntax features.
  * @license MIT
  *
- * Extends tree-sitter-typescript with the ETS-Lang constructs described in
+ * Extends tree-sitter-typescript with the TS Plus constructs described in
  * docs/decisions.md. Tree-sitter requires grammars to be JavaScript files.
  */
 
@@ -11,10 +11,10 @@
 const TypeScript = require("tree-sitter-typescript/typescript/grammar");
 
 /** Contextual keywords: they remain usable as identifiers. */
-const KEYWORDS = ["effect", "gen", "error", "service", "layer"];
+const KEYWORDS = ["effect", "gen", "error", "service", "layer", "defer"];
 
 module.exports = grammar(TypeScript, {
-  name: "ets",
+  name: "tsplus",
 
   conflicts: ($, previous) =>
     previous.concat([
@@ -31,6 +31,8 @@ module.exports = grammar(TypeScript, {
       [$.call_expression, $.binary_expression, $.instantiation_expression, $.try_expression],
       [$._property_name, $.generator_marker],
       [$.arrow_function, $._property_name],
+      [$.primary_expression, $.defer_statement],
+      [$.primary_expression, $._property_name, $.defer_statement],
     ]),
 
   rules: {
@@ -117,6 +119,12 @@ module.exports = grammar(TypeScript, {
         optional(field("parameters", $.formal_parameters)),
         field("body", $.statement_block),
       ),
+
+    /** `defer x;` or `defer { ... }`: runs on exit from the enclosing block. */
+    defer_statement: ($) =>
+      seq("defer", field("body", choice($.statement_block, $.expression_statement))),
+
+    statement: ($, previous) => choice(previous, $.defer_statement),
 
     declaration: ($, previous) =>
       choice(previous, $.error_declaration, $.service_declaration, $.layer_declaration),

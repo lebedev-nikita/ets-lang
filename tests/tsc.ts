@@ -13,7 +13,7 @@ export interface Diagnostic {
 
 /**
  * Type-checks a fixture project with `tsc --runExternalCode`, which runs this
- * package as the content mapper for `.ets` files.
+ * package as the content mapper for `.tsp` files.
  */
 export function checkFixture(name: string): Diagnostic[] {
   const result = spawnSync(
