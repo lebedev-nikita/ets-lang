@@ -32,9 +32,8 @@ impl zed::Extension for EtsExtension {
             return Ok(zed::Command { command: path, args, env: Vec::new() });
         }
 
-        worktree
-            .read_text_file("node_modules/typescript/package.json")
-            .map_err(|_| "ETS needs TypeScript 7.1 or later in the project's node_modules".to_string())?;
+        // The launcher is not checked first: `read_text_file` does not see
+        // ignored directories such as node_modules.
         let mut args = vec![format!("{}/{TSC}", worktree.root_path())];
         args.extend(lsp_arguments());
         Ok(zed::Command { command: zed::node_binary_path()?, args, env: Vec::new() })
